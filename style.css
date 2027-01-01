@@ -1,0 +1,1151 @@
+/* ============================================================
+   style.css - ワーク勇者RPG デザインシステム（ドット絵 × モダン・スレートUI）
+   ============================================================ */
+:root {
+  --bg: #14181f;
+  --surface: #1d222c;
+  --surface-2: #252b38;
+  --surface-3: #2e3545;
+  --border: #384152;
+  --border-hi: #4d5970;
+  --text: #eef1f5;
+  --muted: #98a2b3;
+  --gold: #f0b429;
+  --gold-dk: #b07d10;
+  --emerald: #38b87c;
+  --emerald-dk: #1f7a4f;
+  --crimson: #e05353;
+  --crimson-dk: #962929;
+  --sky: #4db8e8;
+  --sky-dk: #247aa3;
+  --font-px: 'DotGothic16', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', monospace;
+  --font-ui: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  --radius: 6px;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-x: hidden;
+}
+
+img.px, canvas.px {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* ===== アプリ全体レイアウト ===== */
+.app-shell {
+  min-height: 100dvh;
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  gap: 8px;
+}
+
+/* ヘッダーバー */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  flex-wrap: wrap;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brand img {
+  width: 24px;
+  height: 24px;
+}
+.brand h1 {
+  font-family: var(--font-px);
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  color: var(--gold);
+  font-weight: 400;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icon-btn {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-family: var(--font-px);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: transform 0.08s, background 0.15s;
+}
+.icon-btn:hover { background: var(--surface-3); border-color: var(--border-hi); }
+.icon-btn.active { background: #1e3b30; border-color: var(--emerald); color: #7ef2b9; }
+
+/* メイン2カラム（PC） / 縦スタック（スマホ） */
+.main-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+@media (min-width: 920px) {
+  .main-grid {
+    grid-template-columns: minmax(420px, 1.05fr) minmax(420px, 1fr);
+    align-items: start;
+  }
+  .left-col {
+    position: sticky;
+    top: 8px;
+  }
+}
+
+.left-col, .right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* ===== バトルビューポート（ドット絵横スクロール） ===== */
+.battle-card {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 4px 0 #0e1116;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.dungeon-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--surface-2);
+  border-bottom: 2px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.dungeon-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.dungeon-name {
+  font-family: var(--font-px);
+  font-size: 14px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+.biome-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-hi);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.clear-tag {
+  font-family: var(--font-px);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #3a2d14;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  white-space: nowrap;
+}
+
+.wave-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wave-badge {
+  font-family: var(--font-px);
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-hi);
+  color: var(--text);
+}
+.wave-badge.boss {
+  background: #3d1d1d;
+  border-color: var(--crimson);
+  color: #ff9c94;
+}
+.wave-badge.farming {
+  background: #382a14;
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 220px;
+  background: #1b222c;
+}
+@media (min-width: 920px) {
+  .canvas-wrap { height: 255px; }
+}
+#battleCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ボスHPオーバーレイ */
+.boss-hud {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 10px;
+  background: rgba(18, 21, 28, 0.86);
+  border: 2px solid var(--crimson);
+  border-radius: 4px;
+  padding: 4px 8px;
+  pointer-events: none;
+}
+.boss-hud-row {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-px);
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+.boss-name { color: #ff9c94; }
+.boss-time { color: var(--gold); }
+.bar-track {
+  width: 100%;
+  height: 8px;
+  background: #111318;
+  border: 1px solid #3c4252;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  transition: width 0.12s linear;
+}
+.bar-fill.boss { background: #e05353; }
+.bar-fill.exp { background: #4db8e8; }
+.bar-fill.timer { background: #38b87c; }
+.bar-fill.gacha { background: #f0b429; }
+
+/* 敗北周回リトライ帯 */
+.retry-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #2f2314;
+  border-top: 2px solid var(--gold-dk);
+  font-size: 12px;
+}
+.retry-strip span { color: #f6d37a; font-family: var(--font-px); }
+
+/* リソースHUD帯 */
+.resource-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px;
+  background: var(--surface);
+  border-top: 2px solid var(--border);
+}
+.res-cell {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.res-cell img { width: 18px; height: 18px; flex-shrink: 0; }
+.res-meta { min-width: 0; flex: 1; }
+.res-lbl { font-size: 9px; color: var(--muted); line-height: 1.1; }
+.res-val {
+  font-family: var(--font-px);
+  font-size: 13px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.res-val.gold { color: var(--gold); }
+.res-val.key { color: #7ef2b9; }
+.res-val.sp { color: var(--sky); }
+
+/* スキル発動バー */
+.skill-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+}
+.skill-slots {
+  display: flex;
+  gap: 6px;
+}
+.skill-slot {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  background: var(--bg);
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.skill-slot img { width: 24px; height: 24px; }
+.skill-cd-overlay {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  background: rgba(10, 12, 16, 0.72);
+  pointer-events: none;
+}
+.skill-cd-num {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-px);
+  font-size: 11px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}
+.power-readout {
+  text-align: right;
+  font-family: var(--font-px);
+}
+.power-readout .p-lbl { font-size: 10px; color: var(--muted); }
+.power-readout .p-val { font-size: 13px; color: var(--gold); }
+
+/* ===== 仕事集中タイマーカード ===== */
+.timer-card {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 4px 0 #0e1116;
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.timer-card.running {
+  border-color: var(--emerald);
+  background: #182320;
+}
+.timer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.timer-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-px);
+  font-size: 14px;
+  color: var(--emerald);
+}
+.timer-title img { width: 18px; height: 18px; }
+.timer-streak {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.preset-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+@media (max-width: 480px) {
+  .preset-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.preset-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 5px 2px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-family: var(--font-px);
+  font-size: 12px;
+}
+.preset-btn small { font-family: var(--font-ui); font-size: 9px; color: var(--muted); }
+.preset-btn.selected {
+  background: #1f3a30;
+  border-color: var(--emerald);
+  color: #8bf5c2;
+}
+
+.timer-start-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.custom-min {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.custom-min input {
+  width: 44px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-family: var(--font-px);
+  font-size: 13px;
+  text-align: center;
+  outline: none;
+}
+.reward-preview {
+  font-size: 11px;
+  color: #9be8c2;
+  flex: 1;
+  min-width: 120px;
+}
+
+.timer-running-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.timer-clock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.timer-clock {
+  font-family: var(--font-px);
+  font-size: 32px;
+  letter-spacing: 0.06em;
+  color: #8cf5c3;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.buff-note {
+  font-size: 11px;
+  color: #a9e5c6;
+  background: rgba(56, 184, 124, 0.14);
+  border: 1px solid rgba(56, 184, 124, 0.35);
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+
+/* ===== ピクセル風ボタン共通 ===== */
+.btn {
+  font-family: var(--font-px);
+  font-size: 13px;
+  padding: 7px 14px;
+  border: 2px solid #0e1116;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: transform 0.06s, filter 0.12s;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { filter: brightness(1.08); }
+.btn:active:not(:disabled) { transform: translateY(2px); box-shadow: none !important; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; filter: grayscale(0.4); }
+
+.btn-sm { padding: 4px 10px; font-size: 11px; }
+.btn-xs { padding: 3px 7px; font-size: 10px; }
+
+.btn-gold {
+  background: var(--gold);
+  color: #1c1404;
+  border-color: var(--gold-dk);
+  box-shadow: 0 3px 0 var(--gold-dk);
+}
+.btn-emerald {
+  background: var(--emerald);
+  color: #091f14;
+  border-color: var(--emerald-dk);
+  box-shadow: 0 3px 0 var(--emerald-dk);
+}
+.btn-sky {
+  background: var(--sky);
+  color: #0a1f2b;
+  border-color: var(--sky-dk);
+  box-shadow: 0 3px 0 var(--sky-dk);
+}
+.btn-crimson {
+  background: var(--crimson);
+  color: #fff;
+  border-color: var(--crimson-dk);
+  box-shadow: 0 3px 0 var(--crimson-dk);
+}
+.btn-dark {
+  background: var(--surface-3);
+  color: var(--text);
+  border-color: #11151d;
+  box-shadow: 0 2px 0 #11151d;
+}
+
+/* ===== 右カラム：タブ＆メニューパネル ===== */
+.menu-card {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 4px 0 #0e1116;
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 460px;
+}
+
+.tab-nav {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  background: var(--bg);
+  border-bottom: 2px solid var(--border);
+}
+.tab-btn {
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--font-px);
+  font-size: 11px;
+  padding: 9px 2px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  position: relative;
+}
+.tab-btn:last-child { border-right: none; }
+.tab-btn img { width: 18px; height: 18px; }
+.tab-btn.active {
+  background: var(--surface);
+  color: var(--gold);
+  box-shadow: inset 0 -3px 0 var(--gold);
+}
+.tab-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--emerald);
+}
+.tab-dot.lock { background: var(--crimson); }
+
+.tab-body {
+  padding: 10px;
+  flex: 1;
+  overflow-y: auto;
+  max-height: 640px;
+}
+
+.section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.section-title {
+  font-family: var(--font-px);
+  font-size: 14px;
+  color: var(--text);
+}
+.btn-group {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+/* サブタブ */
+.subtab-row {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.subtab-btn {
+  flex: 1;
+  padding: 6px;
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-family: var(--font-px);
+  font-size: 12px;
+  cursor: pointer;
+}
+.subtab-btn.active {
+  background: var(--surface-3);
+  border-color: var(--sky);
+  color: var(--text);
+}
+
+/* ステータス強化リスト */
+.status-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.status-row {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 7px 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.status-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.status-left img { width: 22px; height: 22px; flex-shrink: 0; }
+.status-name {
+  font-family: var(--font-px);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-lv { font-size: 11px; color: var(--gold); }
+.status-desc { font-size: 10px; color: var(--muted); }
+.status-buy {
+  min-width: 112px;
+  text-align: center;
+}
+
+.summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.summary-strip b { color: var(--gold); font-family: var(--font-px); font-weight: 400; }
+
+/* 装備 / 仲間 / スキル グリッド */
+.slot-preview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.slot-preview.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.eq-slot-box {
+  background: var(--bg);
+  border: 2px solid var(--border);
+  border-radius: 5px;
+  padding: 6px 4px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 70px;
+  justify-content: center;
+}
+.eq-slot-box img { width: 28px; height: 28px; }
+.eq-slot-box .sl-lbl { font-size: 9px; color: var(--muted); }
+.eq-slot-box .sl-name { font-family: var(--font-px); font-size: 10px; line-height: 1.15; }
+
+.item-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+  gap: 6px;
+}
+.item-card {
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  border-radius: 5px;
+  padding: 7px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: relative;
+}
+.item-card.equipped {
+  box-shadow: inset 0 0 0 1px var(--emerald);
+}
+.item-card.locked { opacity: 0.42; filter: grayscale(0.8); }
+.item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.item-top img { width: 28px; height: 28px; flex-shrink: 0; }
+.item-info { min-width: 0; flex: 1; }
+.item-rarity {
+  font-family: var(--font-px);
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.item-name {
+  font-family: var(--font-px);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.item-sub { font-size: 10px; color: var(--muted); line-height: 1.25; }
+.item-eq-tag {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  font-family: var(--font-px);
+  font-size: 9px;
+  padding: 0 4px;
+  background: var(--emerald);
+  color: #081e13;
+  border-radius: 2px;
+}
+.dup-bar {
+  height: 5px;
+  background: var(--bg);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.dup-fill { height: 100%; background: var(--sky); }
+.item-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: auto;
+}
+.item-actions .btn { flex: 1; }
+
+/* ===== スキルツリー SVG ===== */
+.tree-panel {
+  background: var(--bg);
+  border: 2px solid var(--border);
+  border-radius: 5px;
+  padding: 8px;
+}
+.tree-svg-wrap {
+  position: relative;
+  width: 100%;
+  overflow-x: auto;
+}
+.tree-svg {
+  width: 100%;
+  min-width: 340px;
+  height: auto;
+  display: block;
+}
+.tree-node {
+  cursor: pointer;
+}
+.tree-detail {
+  margin-top: 8px;
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  border-radius: 5px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tree-detail-info h4 {
+  font-family: var(--font-px);
+  font-size: 13px;
+  color: var(--gold);
+}
+.tree-detail-info p {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ===== ガチャ ===== */
+.gacha-lock-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 5px;
+  background: #361d1d;
+  border: 2px solid var(--crimson);
+  flex-wrap: wrap;
+}
+.gacha-lock-banner.open {
+  background: #173326;
+  border-color: var(--emerald);
+}
+.gacha-lock-banner h3 {
+  font-family: var(--font-px);
+  font-size: 13px;
+  color: #ff9c94;
+}
+.gacha-lock-banner.open h3 { color: #8bf5c2; }
+.gacha-lock-banner p { font-size: 11px; color: var(--text); }
+
+.gacha-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gacha-card {
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.gacha-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gacha-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gacha-title-wrap img { width: 32px; height: 32px; }
+.gacha-title {
+  font-family: var(--font-px);
+  font-size: 15px;
+}
+.gacha-lv { font-family: var(--font-px); font-size: 11px; color: var(--gold); }
+.gacha-rates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 10px;
+}
+.rate-pill {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-family: var(--font-px);
+}
+.gacha-btns {
+  display: flex;
+  gap: 6px;
+}
+.gacha-btns .btn { flex: 1; }
+
+/* ===== トロフィー＆ダンジョン ===== */
+.dungeon-card {
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.dungeon-card-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dungeon-card-left img { width: 44px; height: 44px; }
+.dungeon-card h3 {
+  font-family: var(--font-px);
+  font-size: 15px;
+  color: var(--gold);
+}
+.dungeon-card p { font-size: 11px; color: var(--muted); }
+
+.trophy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 7px;
+}
+.trophy-card {
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  transition: border-color 0.12s, transform 0.08s;
+}
+.trophy-card:hover { border-color: var(--gold); transform: translateY(-1px); }
+.trophy-card.clear { border-color: #9e7818; background: #262218; }
+.trophy-card img { width: 34px; height: 34px; }
+.trophy-name {
+  font-family: var(--font-px);
+  font-size: 12px;
+  color: var(--text);
+  word-break: break-word;
+}
+.trophy-meta { font-size: 10px; color: var(--muted); }
+
+.empty-state {
+  text-align: center;
+  padding: 26px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+}
+
+/* ===== モーダル共通 ===== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 10, 14, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  z-index: 100;
+}
+.modal-backdrop.hidden { display: none; }
+
+.modal-box {
+  width: 100%;
+  max-width: 480px;
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 2px solid var(--border-hi);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+  border-radius: 8px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.modal-box.wide { max-width: 560px; }
+.modal-title {
+  font-family: var(--font-px);
+  font-size: 18px;
+  color: var(--gold);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.modal-input {
+  width: 100%;
+  background: var(--bg);
+  border: 2px solid var(--border);
+  border-radius: 5px;
+  padding: 9px 11px;
+  color: var(--text);
+  font-family: var(--font-px);
+  font-size: 15px;
+  outline: none;
+}
+.modal-input:focus { border-color: var(--gold); }
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.chip {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.chip:hover { border-color: var(--gold); color: var(--gold); }
+
+/* ガチャ結果グリッド */
+.gacha-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+}
+.gacha-res-item {
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  border-radius: 5px;
+  padding: 6px 4px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  position: relative;
+}
+.gacha-res-item img { width: 32px; height: 32px; }
+.new-badge {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  background: var(--crimson);
+  color: #fff;
+  font-family: var(--font-px);
+  font-size: 8px;
+  padding: 0 3px;
+  border-radius: 2px;
+}
+
+.chest-anim {
+  text-align: center;
+}
+.chest-anim img { width: 56px; height: 56px; }
+
+/* トロフィー詳細スキルリスト */
+#trophyModalBody .tree-panel {
+  padding: 6px;
+}
+#trophyModalBody .tree-svg {
+  max-height: 255px;
+  width: auto;
+  margin: 0 auto;
+}
+.trophy-skill-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 4px;
+  font-size: 11px;
+}
+.trophy-skill-row {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 4px 7px;
+  display: flex;
+  justify-content: space-between;
+}
+
+/* 設定フォーム */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+textarea.save-box {
+  width: 100%;
+  height: 90px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px;
+  font-family: monospace;
+  font-size: 11px;
+  resize: vertical;
+}
+
+/* トースト */
+.toast-wrap {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 200;
+  pointer-events: none;
+  max-width: 92vw;
+}
+.toast {
+  background: rgba(24, 28, 36, 0.96);
+  border: 2px solid var(--gold);
+  color: var(--text);
+  font-family: var(--font-px);
+  font-size: 12px;
+  padding: 7px 14px;
+  border-radius: 5px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+  text-align: center;
+}
+.toast.ok { border-color: var(--emerald); color: #8cf5c3; }
+.toast.err { border-color: var(--crimson); color: #ff9c94; }
+
+/* 省電力 / 集中モードの落ち着き */
+body.calm-mode .battle-card {
+  filter: saturate(0.75) brightness(0.9);
+}

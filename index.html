@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ワーク勇者クエスト - 仕事が捗るドット絵放置RPG</title>
+  <meta name="description" content="PCやスマホで仕事をしながら勇者を育てる横スクロール・ドット絵放置RPG。集中タイマー終了後にガチャが開放され、魔王討伐でダンジョン名とスキルツリーを刻んだトロフィーを獲得できます。">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231d222c'/%3E%3Crect x='5' y='2' width='6' height='3' fill='%23f5c747'/%3E%3Crect x='5' y='5' width='6' height='4' fill='%23f2c39d'/%3E%3Crect x='3' y='9' width='10' height='4' fill='%233b82d6'/%3E%3Crect x='2' y='9' width='2' height='4' fill='%23e04f4f'/%3E%3Crect x='12' y='9' width='2' height='4' fill='%23e04f4f'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ヘッダー -->
+    <header class="topbar">
+      <div class="brand">
+        <img id="brandIcon" class="px" alt="勇者アイコン">
+        <h1>ワーク勇者クエスト</h1>
+      </div>
+      <div class="top-actions">
+        <button id="btnCalm" class="icon-btn" type="button" title="集中省電力モード">集中表示</button>
+        <button id="btnSound" class="icon-btn" type="button" title="効果音切替">SE: ON</button>
+        <button id="btnSettings" class="icon-btn" type="button" title="設定・セーブ管理">設定</button>
+      </div>
+    </header>
+
+    <main class="main-grid">
+      <!-- 左カラム：横スクロールドット絵バトル ＋ 集中タイマー -->
+      <section class="left-col">
+        <div class="battle-card">
+          <div class="dungeon-bar">
+            <div class="dungeon-title-wrap">
+              <span id="hudDungeonName" class="dungeon-name">---</span>
+              <span id="hudClearTag" class="clear-tag" style="display:none;">★0</span>
+              <span id="hudBiome" class="biome-tag">草原の街道</span>
+            </div>
+            <div class="wave-wrap">
+              <span id="hudWaveBadge" class="wave-badge">W1 / 10</span>
+            </div>
+          </div>
+
+          <div class="canvas-wrap">
+            <canvas id="battleCanvas" class="px"></canvas>
+            <div id="bossHud" class="boss-hud" style="display:none;">
+              <div class="boss-hud-row">
+                <span id="bossName" class="boss-name">魔王</span>
+                <span id="bossTime" class="boss-time">残り 30.0s</span>
+              </div>
+              <div class="bar-track">
+                <div id="bossHpFill" class="bar-fill boss" style="width:100%;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 敗北時：一つ前の敵を周回中パネル＆再挑戦ボタン -->
+          <div id="retryStrip" class="retry-strip" style="display:none;">
+            <span id="retryText">敗北後の周回中：W1を倒し続けています</span>
+            <button id="btnRetryBoss" class="btn btn-gold btn-xs" type="button">再挑戦する</button>
+          </div>
+
+          <!-- リソースバー -->
+          <div class="resource-bar">
+            <div class="res-cell">
+              <img id="iconGold" class="px" alt="ゴールド">
+              <div class="res-meta">
+                <div class="res-lbl">ゴールド</div>
+                <div id="hudGold" class="res-val gold">0</div>
+              </div>
+            </div>
+            <div class="res-cell">
+              <img id="iconKey" class="px" alt="召喚キー">
+              <div class="res-meta">
+                <div class="res-lbl">召喚キー</div>
+                <div id="hudKeys" class="res-val key">0</div>
+              </div>
+            </div>
+            <div class="res-cell">
+              <img id="iconSp" class="px" alt="SP">
+              <div class="res-meta">
+                <div class="res-lbl">スキルP</div>
+                <div id="hudSp" class="res-val sp">1</div>
+              </div>
+            </div>
+            <div class="res-cell">
+              <img id="iconLv" class="px" alt="レベル">
+              <div class="res-meta">
+                <div class="res-lbl">勇者 Lv.<span id="hudLv">1</span></div>
+                <div class="bar-track" style="height:6px;margin-top:2px;">
+                  <div id="hudExpFill" class="bar-fill exp" style="width:0%;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- アクティブスキル発動スロット＆戦闘力 -->
+          <div class="skill-hud">
+            <div id="skillHudSlots" class="skill-slots"></div>
+            <div class="power-readout">
+              <div class="p-lbl">総合戦闘力</div>
+              <div id="hudPower" class="p-val">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 仕事集中タイマー（終了後にのみガチャ開放） -->
+        <section id="timerCard" class="timer-card">
+          <div class="timer-head">
+            <div class="timer-title">
+              <img id="iconTimer" class="px" alt="タイマー">
+              <span>仕事集中タイマー</span>
+            </div>
+            <div id="timerStreak" class="timer-streak">今日 0分 / 累計 0回</div>
+          </div>
+
+          <div id="timerIdleBox">
+            <div id="presetRow" class="preset-row" style="margin-bottom:8px;"></div>
+            <div class="timer-start-row">
+              <label class="custom-min">
+                <input id="customMinInput" type="number" min="1" max="240" value="25" aria-label="集中時間（分）">
+                <span>分</span>
+              </label>
+              <div id="rewardPreview" class="reward-preview">完了で 召喚キー +38 / SP +3</div>
+              <button id="btnTimerStart" class="btn btn-emerald" type="button">集中スタート</button>
+            </div>
+          </div>
+
+          <div id="timerRunningBox" class="timer-running-box" style="display:none;">
+            <div class="timer-clock-row">
+              <div id="timerClock" class="timer-clock">25:00</div>
+              <button id="btnTimerCancel" class="btn btn-dark btn-sm" type="button">中断</button>
+            </div>
+            <div class="bar-track" style="height:10px;">
+              <div id="timerProgress" class="bar-fill timer" style="width:0%;"></div>
+            </div>
+            <div id="timerBuffNote" class="buff-note">集中バフ発動中：獲得ゴールド+50%・EXP+50% / 終了後にガチャ開放！</div>
+          </div>
+        </section>
+      </section>
+
+      <!-- 右カラム：育成・スキルツリー・装備・仲間・ガチャ・トロフィー -->
+      <section class="right-col">
+        <div class="menu-card">
+          <nav class="tab-nav" role="tablist">
+            <button class="tab-btn active" data-tab="status" type="button"><img id="tabIcStatus" class="px" alt=""><span>強化</span></button>
+            <button class="tab-btn" data-tab="skill" type="button"><img id="tabIcSkill" class="px" alt=""><span>スキル</span><span id="dotSkill" class="tab-dot" style="display:none;"></span></button>
+            <button class="tab-btn" data-tab="equip" type="button"><img id="tabIcEquip" class="px" alt=""><span>装備</span></button>
+            <button class="tab-btn" data-tab="comp" type="button"><img id="tabIcComp" class="px" alt=""><span>仲間</span></button>
+            <button class="tab-btn" data-tab="gacha" type="button"><img id="tabIcGacha" class="px" alt=""><span>ガチャ</span><span id="dotGacha" class="tab-dot lock"></span></button>
+            <button class="tab-btn" data-tab="trophy" type="button"><img id="tabIcTrophy" class="px" alt=""><span>トロフィー</span></button>
+          </nav>
+
+          <div id="tabBody" class="tab-body"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- モーダル1：ダンジョン名入力（初回＆切り替え） -->
+  <div id="dungeonModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-title">
+        <span id="dungeonModalTitle">入るダンジョンの名前を決めよう</span>
+      </div>
+      <p id="dungeonModalDesc" style="font-size:12px;color:var(--muted);">
+        今回の作業や目標をダンジョン名にすると、魔王討伐（または終了）時にその名前を冠したトロフィーがコレクションに刻まれます。
+      </p>
+      <input id="dungeonNameInput" class="modal-input" type="text" maxlength="24" placeholder="例：資料作成の迷宮">
+      <div id="dungeonSuggestions" class="chip-row"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button id="btnDungeonCancel" class="btn btn-dark" type="button" style="display:none;">キャンセル</button>
+        <button id="btnDungeonSubmit" class="btn btn-gold" type="button">冒険をはじめる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル2：ガチャ結果表示 -->
+  <div id="gachaModal" class="modal-backdrop hidden">
+    <div class="modal-box wide">
+      <div class="modal-title">
+        <span id="gachaModalTitle">ガチャ結果！</span>
+        <button id="btnGachaClose" class="btn btn-dark btn-xs" type="button">閉じる</button>
+      </div>
+      <div class="chest-anim">
+        <img id="gachaChestImg" class="px" alt="宝箱">
+        <div id="gachaModalSub" style="font-family:var(--font-px);font-size:12px;color:var(--gold);margin-top:4px;"></div>
+      </div>
+      <div id="gachaResults" class="gacha-results"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button id="btnGachaOk" class="btn btn-gold" type="button">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル3：トロフィー詳細（到達Lv＆スキルツリー記録） -->
+  <div id="trophyModal" class="modal-backdrop hidden">
+    <div class="modal-box wide">
+      <div class="modal-title">
+        <span id="trophyModalTitle">トロフィー詳細</span>
+        <button id="btnTrophyClose" class="btn btn-dark btn-xs" type="button">閉じる</button>
+      </div>
+      <div id="trophyModalBody"></div>
+    </div>
+  </div>
+
+  <!-- モーダル4：設定・セーブ管理 -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-title">
+        <span>設定・セーブ管理</span>
+        <button id="btnSettingsClose" class="btn btn-dark btn-xs" type="button">閉じる</button>
+      </div>
+      <div class="setting-row">
+        <span>効果音 (8-bit SE)</span>
+        <button id="setSoundBtn" class="btn btn-sm btn-emerald" type="button">ON</button>
+      </div>
+      <div class="setting-row">
+        <span>音量</span>
+        <input id="setVolume" type="range" min="0" max="1" step="0.05" value="0.25">
+      </div>
+      <div class="setting-row">
+        <span>タイマー完了時のデスクトップ通知</span>
+        <button id="setNotifBtn" class="btn btn-sm btn-dark" type="button">有効化</button>
+      </div>
+      <div class="setting-row">
+        <span>敗北周回中、4体撃破ごとに自動再挑戦</span>
+        <button id="setAutoRetryBtn" class="btn btn-sm btn-dark" type="button">OFF</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;">
+        <div style="font-family:var(--font-px);font-size:12px;color:var(--gold);">セーブデータ引き継ぎ (JSON)</div>
+        <textarea id="saveJsonBox" class="save-box" placeholder="ここにセーブJSONを出力または貼り付け"></textarea>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="btnExportSave" class="btn btn-sky btn-sm" type="button">書き出し</button>
+          <button id="btnCopySave" class="btn btn-dark btn-sm" type="button">コピー</button>
+          <button id="btnImportSave" class="btn btn-emerald btn-sm" type="button">読み込み</button>
+          <button id="btnResetSave" class="btn btn-crimson btn-sm" type="button" style="margin-left:auto;">全データ初期化</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toastWrap" class="toast-wrap"></div>
+
+  <script src="data.js"></script>
+  <script src="sprites.js"></script>
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>

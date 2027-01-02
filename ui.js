@@ -1393,7 +1393,7 @@
       icon: 'hero_1',
       iconKind: 'sprite',
       target: null,
-      tags: ['作業支援', '放置RPG', '全15ステップ'],
+      tags: ['作業支援', '放置RPG', '全22ステップ'],
       body: `
         <p>このゲームは<strong>仕事や勉強などの作業を支援する放置RPG</strong>です。</p>
         <ul>
@@ -1599,6 +1599,113 @@
           <li>トロフィーは<strong>1ダンジョンにつき1個</strong>保存され、クリアや終了のたびに最新記録で更新されます。</li>
           <li><strong>「終了して新ダンジョンへ」</strong>を押すと今の記録を更新して新しい作業名のダンジョンへ出発できます。</li>
           <li>下のトロフィーカードをクリックすると、<strong>到達Lvと当時のスキルツリー図</strong>をいつでも見返せます。</li>
+        </ul>
+      `
+    },
+    {
+      title: 'サブタスク（ToDo）とボーナス',
+      icon: 'star',
+      iconKind: 'icon',
+      target: '#subtaskCard',
+      tags: ['チェックリスト', '完了ボーナス', '最大10個'],
+      body: `
+        <ul>
+          <li>ダンジョンに紐づく小さなチェックリストです。下の入力欄から<strong>最大10個</strong>まで追加できます。</li>
+          <li>作業が進んでチェックを入れると、<strong>初回完了時にゴールド＆EXPボーナス</strong>が入り、バトル画面で演出が発生します。</li>
+          <li>不要になったタスクは右端の<strong>「×」</strong>ボタンで削除できます。</li>
+        </ul>
+      `
+    },
+    {
+      title: '① 連続日数・デイリー目標・休息シールド',
+      icon: 'spark',
+      iconKind: 'icon',
+      target: '#timerCard',
+      subFocus: '.daily-goal-bar',
+      tags: ['ストリーク', '目標分数', '週1回保護'],
+      body: `
+        <ul>
+          <li><strong>今日の目標</strong>（初期値60分）に向かって、その日の集中分数がバーで進みます。</li>
+          <li>目標を毎日達成すると<strong>「🔥 ○日連続」</strong>の記録が伸びます（目標分数は<strong>「設定」</strong>で変更可能）。</li>
+          <li>1日空いてしまった場合も、週に1回使える<strong>「🛡 休息シールド」</strong>で連続記録を保護できます。</li>
+        </ul>
+      `
+    },
+    {
+      title: '② 作業ログの CSV 出力と「次のメモ」',
+      icon: 'coin',
+      iconKind: 'sprite',
+      target: '#timerCard',
+      subFocus: '#nextMemoBox',
+      tags: ['日報・週報用', 'CSV出力', '1行メモ'],
+      body: `
+        <ul>
+          <li>タイマーカード下の<strong>「次のメモ」</strong>に、休憩明けや翌日にやることを1行メモしておけます（自動保存）。</li>
+          <li>集中履歴は<strong>「トロフィー」タブの「CSV出力」</strong>または<strong>「設定」→「ログCSV出力」</strong>からダウンロードできます。</li>
+          <li>出力されるCSVには<strong>日付・時刻・ダンジョン名・種別・集中分数・完了タスク数・メモ</strong>が含まれます。</li>
+        </ul>
+      `
+    },
+    {
+      title: '③ 定型業務のテンプレート（プリセット）',
+      icon: 'ar_iron',
+      iconKind: 'sprite',
+      target: '.menu-card',
+      tab: 'trophy',
+      subFocus: '.tab-btn[data-tab="trophy"]',
+      tags: ['1クリック呼び出し', 'ダンジョン名＋ToDo', '最大20件'],
+      body: `
+        <ul>
+          <li>「朝メール処理」「週次資料作成」など何度も行う作業は、<strong>「テンプレ保存」</strong>ボタンで登録できます。</li>
+          <li>現在の<strong>ダンジョン名とサブタスク一式</strong>がまとめて保存されます。</li>
+          <li>保存したテンプレートは<strong>「トロフィー」タブ</strong>や<strong>ダンジョン切り替えモーダル</strong>から1クリックで呼び出せます。</li>
+        </ul>
+      `
+    },
+    {
+      title: '④ 集中用環境音ミキサー（設定）',
+      icon: 'clock',
+      iconKind: 'icon',
+      target: '.top-actions',
+      tags: ['外部音源不要', '4チャンネル', '稼働中のみ再生'],
+      body: `
+        <ul>
+          <li>ヘッダーの<strong>「設定」</strong>内に、Web Audio API で合成する<strong>集中用環境音ミキサー</strong>があります。</li>
+          <li><strong>ホワイトノイズ / 雨音 / 焚き火 / 控えめなチップチューンBGM</strong>の音量を個別に調整できます。</li>
+          <li>環境音は<strong>集中タイマーが稼働している間だけ自動再生</strong>され、一時停止・休憩・終了時は自動で止まります。</li>
+        </ul>
+      `
+    },
+    {
+      title: '⑤ PWA化（アプリとして常駐起動）',
+      icon: 'hero_1',
+      iconKind: 'sprite',
+      target: null,
+      tags: ['独立ウィンドウ', 'オフライン対応', '1タップ起動'],
+      body: `
+        <ul>
+          <li>このアプリは<strong>PWA（Progressive Web App）</strong>に対応しています。</li>
+          <li><strong>PC（Chrome / Edge）</strong>：アドレスバー右端の「インストール」アイコンから、独立ウィンドウのアプリとしてタスクバーに常駐できます。</li>
+          <li><strong>スマホ</strong>：ブラウザの共有／メニューから<strong>「ホーム画面に追加」</strong>を選ぶと1タップで起動できます。</li>
+        </ul>
+        <div class="tut-note">
+          一度読み込むとオフラインでも起動でき、セーブデータやタイマーもそのまま利用できます。
+        </div>
+      `
+    },
+    {
+      title: '⑥ 実績バッジと時間帯ヒートマップ',
+      icon: 'trophy_gold',
+      iconKind: 'sprite',
+      target: '.menu-card',
+      tab: 'trophy',
+      subFocus: '.tab-btn[data-tab="trophy"]',
+      tags: ['8種のバッジ', '0〜23時分析', '働き方の見える化'],
+      body: `
+        <ul>
+          <li>「トロフィー」タブでは、ダンジョンごとのトロフィーに加えて<strong>働き方に連動した実績バッジ（8種）</strong>を確認できます。</li>
+          <li>「朝9時前に集中」「ノー中断で5回連続完了」「1日120分達成」など、短い作業でも達成感が得られます。</li>
+          <li><strong>時間帯ヒートマップ（0〜23時）</strong>で何時台に一番集中できているかが一目でわかり、難しい作業を置く時間帯の目安になります。</li>
         </ul>
       `
     },

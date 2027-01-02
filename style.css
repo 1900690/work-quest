@@ -2003,3 +2003,50 @@ body.calm-mode .timer-clock {
 .hm-cell.lv2 { background: #215742; color: #9df0c6; border-color: #328564; }
 .hm-cell.lv3 { background: #2e8560; color: #e9fff3; border-color: #46bd8a; }
 .hm-cell.lv4 { background: #38b87c; color: #091f14; border-color: #7ef2b9; }
+
+/* ===== v1.4.3 戦果カード共有モーダル ===== */
+.share-privacy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+.share-preview-wrap {
+  background: #0d1016;
+  border: 2px solid var(--border-hi);
+  border-radius: 6px;
+  padding: 6px;
+  display: flex;
+  justify-content: center;
+}
+.share-canvas {
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  display: block;
+  border-radius: 4px;
+}
+.share-textarea {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 8px 10px;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  resize: none;
+  outline: none;
+}
+.share-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

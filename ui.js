@@ -1169,6 +1169,7 @@
         <div class="section-title">集中ログ（直近7日間）</div>
         <div class="btn-group">
           <span style="font-size:11px;color:var(--muted);">累計 ${Math.round(st.stats.totalFocusMinutes)}分</span>
+          <button type="button" class="btn btn-xs btn-emerald" id="btnTrophyShare">戦果共有</button>
           <button type="button" class="btn btn-xs btn-gold" id="btnTrophyCsv">CSV出力</button>
         </div>
       </div>
@@ -1242,6 +1243,14 @@
           showToast(`「${t.name}」を定型テンプレートに保存しました`, 'ok');
           renderTrophyTab(body);
         }
+      });
+    }
+    const shareBtn = $('btnTrophyShare');
+    if (shareBtn) {
+      shareBtn.addEventListener('click', () => {
+        FX.unlock();
+        FX.click();
+        openShareModal();
       });
     }
     const csvBtn = $('btnTrophyCsv');
@@ -1393,7 +1402,7 @@
       icon: 'hero_1',
       iconKind: 'sprite',
       target: null,
-      tags: ['作業支援', '放置RPG', '全22ステップ'],
+      tags: ['作業支援', '放置RPG', '全23ステップ'],
       body: `
         <p>このゲームは<strong>仕事や勉強などの作業を支援する放置RPG</strong>です。</p>
         <ul>
@@ -1728,6 +1737,20 @@
       `
     },
     {
+      title: '戦果カード画像（PNG）とSNS共有',
+      icon: 'trophy_crown',
+      iconKind: 'sprite',
+      target: '.top-actions',
+      tags: ['PNG自動生成', 'プライバシー保護', 'X/Discord/Slack'],
+      body: `
+        <ul>
+          <li>ヘッダーやトロフィータブの<strong>「共有」</strong>ボタンから、<strong>勇者・仲間・魔王・今日の集中時間・クリア数</strong>を1枚にまとめたドット絵PNGカードを生成できます。</li>
+          <li><strong>「ダンジョン名を隠す」</strong>をONにすると、業務案件名が<strong>『???の迷宮』</strong>に伏せられ、社外やSNSでも安心して投稿できます。</li>
+          <li><strong>「SNSで共有（Web Share API）」</strong>・<strong>「PNG画像を保存」</strong>・<strong>「テキストをコピー」</strong>に対応しています。</li>
+        </ul>
+      `
+    },
+    {
       title: '準備完了！おすすめの進め方',
       icon: 'trophy_crown',
       iconKind: 'sprite',
@@ -1970,6 +1993,160 @@
         ? `最終JSONエクスポート：${new Date(st.stats.lastExportAt).toLocaleString('ja-JP')}`
         : '最終JSONエクスポート：未保存';
     }
+  }
+
+  // ===== 戦果カード画像（PNG）自動生成 & SNS共有 =====
+  function buildShareText(hideDungeon) {
+    const st = G.getState();
+    const stats = G.calculateStats();
+    const dgName = hideDungeon ? '???の迷宮' : (st.dungeon.baseName || 'はじまりのダンジョン');
+    const todayM = Math.round(Number(st.stats.todayMinutes) || 0);
+    const streak = st.stats.streak?.count || 0;
+    const clearN = st.dungeon.clearCount || 0;
+    return [
+      `【ワーク勇者クエスト ${G.getVersion ? G.getVersion() : 'v1.4.3'}】今日の戦果`,
+      `ダンジョン：${dgName}${clearN > 0 ? `（クリア${clearN}）` : ''}`,
+      `集中：${todayM}分 ／ 連続：${streak}日 ／ 勇者Lv.${st.heroLv} ／ 戦闘力：${D.formatNum(stats.power)}`,
+      `#ワーク勇者クエスト`
+    ].join('\n');
+  }
+
+  function renderShareCardCanvas(hideDungeon) {
+    const canvas = $('shareCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = 640;
+    const H = 360;
+    const st = G.getState();
+    const stats = G.calculateStats();
+    const biome = G.getCurrentBiome();
+    const boss = G.getCurrentDemonLord();
+    const dgName = hideDungeon ? '???の迷宮' : (st.dungeon.baseName || 'はじまりのダンジョン');
+    const todayM = Math.round(Number(st.stats.todayMinutes) || 0);
+    const streak = st.stats.streak?.count || 0;
+    const clearN = st.dungeon.clearCount || 0;
+    const doneTasks = Array.isArray(st.dungeon.subtasks) ? st.dungeon.subtasks.filter(t => t.done).length : 0;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+
+    // 背景グラデーション＆ドット帯
+    const sky = ctx.createLinearGradient(0, 0, 0, 230);
+    sky.addColorStop(0, biome.skyTop || '#1b2840');
+    sky.addColorStop(1, biome.skyBot || '#2f4868');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, 230);
+
+    // 地面
+    ctx.fillStyle = biome.ground || '#3b6e4c';
+    ctx.fillRect(0, 224, W, 14);
+    ctx.fillStyle = biome.dirt || '#272f3d';
+    ctx.fillRect(0, 238, W, H - 238);
+
+    // 星＆月
+    ctx.fillStyle = 'rgba(255, 240, 175, 0.85)';
+    ctx.fillRect(520, 48, 30, 30);
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    for (let i = 0; i < 16; i++) {
+      ctx.fillRect((i * 47 + 20) % W, 18 + (i * 29) % 120, i % 3 === 0 ? 3 : 2, i % 3 === 0 ? 3 : 2);
+    }
+
+    // 外枠フレーム（レトロRPG風）
+    ctx.strokeStyle = '#f0b429';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, W - 16, H - 16);
+    ctx.strokeStyle = '#384152';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(14, 14, W - 28, H - 28);
+
+    // 上部タイトル帯
+    ctx.fillStyle = 'rgba(18, 22, 30, 0.84)';
+    ctx.fillRect(18, 18, W - 36, 52);
+    ctx.font = 'bold 20px "DotGothic16", "Noto Sans JP", monospace';
+    ctx.fillStyle = '#f0b429';
+    ctx.textAlign = 'left';
+    ctx.fillText(`ワーク勇者クエスト ${G.getVersion ? G.getVersion() : 'v1.4.3'}`, 30, 44);
+    ctx.font = '13px "DotGothic16", "Noto Sans JP", monospace';
+    ctx.fillStyle = '#eef1f5';
+    ctx.fillText(`${dgName}${clearN > 0 ? `  ★クリア${clearN}` : ''}`, 30, 63);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#98a2b3';
+    ctx.fillText(new Date().toLocaleDateString('ja-JP'), W - 30, 44);
+
+    // 仲間パーティ描画
+    for (let i = 0; i < 4; i++) {
+      const cpId = st.equippedComp[i];
+      if (!cpId) continue;
+      const cpDef = D.COMPANIONS.find(c => c.id === cpId);
+      if (!cpDef) continue;
+      const px = 44 + (i % 2) * 44;
+      const py = 172 - Math.floor(i / 2) * 44;
+      S.draw(ctx, cpDef.sprite, px, py, 2.5);
+    }
+
+    // 勇者＆装備武器描画
+    S.draw(ctx, 'hero_1', 152, 160, 4);
+    const wp = D.EQUIPMENTS.find(e => e.id === st.equippedEquip.weapon);
+    if (wp) S.draw(ctx, wp.sprite, 200, 174, 2.6);
+
+    // VS 表示
+    ctx.font = 'bold 22px "DotGothic16", monospace';
+    ctx.fillStyle = '#ffd15c';
+    ctx.textAlign = 'center';
+    ctx.fillText('VS', 320, 188);
+
+    // 魔王描画
+    S.draw(ctx, boss.sprite, 430, 118, 5.2, true);
+    ctx.font = '12px "DotGothic16", "Noto Sans JP", monospace';
+    ctx.fillStyle = '#ff9c94';
+    ctx.fillText(boss.fullName, 482, 238);
+
+    // 下部ステータスカード帯
+    ctx.fillStyle = 'rgba(18, 22, 30, 0.92)';
+    ctx.fillRect(18, 248, W - 36, 94);
+    ctx.strokeStyle = '#384152';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(18, 248, W - 36, 94);
+
+    const cells = [
+      { label: '今日の集中', value: `${todayM} 分`, color: '#52e09c' },
+      { label: '連続達成', value: `${streak} 日`, color: '#f0b429' },
+      { label: '勇者レベル', value: `Lv.${st.heroLv}`, color: '#4db8e8' },
+      { label: '総合戦闘力', value: D.formatNum(stats.power), color: '#f5c747' },
+      { label: '魔王討伐', value: `${st.stats.totalBossKills || 0} 回`, color: '#ff8575' },
+      { label: '完了タスク', value: `${doneTasks} 個`, color: '#8bf5c2' }
+    ];
+    const cw = (W - 60) / 3;
+    cells.forEach((cell, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const cx = 30 + col * cw;
+      const cy = 272 + row * 42;
+      ctx.textAlign = 'left';
+      ctx.font = '11px "Noto Sans JP", sans-serif';
+      ctx.fillStyle = '#98a2b3';
+      ctx.fillText(cell.label, cx, cy);
+      ctx.font = 'bold 18px "DotGothic16", monospace';
+      ctx.fillStyle = cell.color;
+      ctx.fillText(cell.value, cx, cy + 20);
+    });
+
+    ctx.textAlign = 'right';
+    ctx.font = '10px "Noto Sans JP", sans-serif';
+    ctx.fillStyle = '#6f7c91';
+    ctx.fillText('#ワーク勇者クエスト', W - 28, 336);
+    ctx.restore();
+  }
+
+  function updateShareModalPreview() {
+    const hide = Boolean($('shareHideDungeon') && $('shareHideDungeon').checked);
+    renderShareCardCanvas(hide);
+    if ($('shareTextArea')) $('shareTextArea').value = buildShareText(hide);
+  }
+
+  function openShareModal() {
+    $('shareModal').classList.remove('hidden');
+    updateShareModalPreview();
   }
 
   // ===== 初期化 =====
@@ -2238,6 +2415,57 @@
       } catch (_) {
         showToast('小窓を開けませんでした', 'err');
       }
+    });
+
+    // 戦果カード画像（PNG）＆SNS共有
+    $('btnShare').addEventListener('click', () => {
+      FX.unlock();
+      FX.click();
+      openShareModal();
+    });
+    $('btnShareClose').addEventListener('click', () => $('shareModal').classList.add('hidden'));
+    $('shareHideDungeon').addEventListener('change', () => updateShareModalPreview());
+    $('btnShareCopy').addEventListener('click', async () => {
+      const txt = $('shareTextArea').value;
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast('共有テキストをコピーしました！', 'ok');
+      } catch (_) {
+        $('shareTextArea').select();
+        document.execCommand('copy');
+        showToast('共有テキストをコピーしました！', 'ok');
+      }
+    });
+    $('btnShareDownload').addEventListener('click', () => {
+      const canvas = $('shareCanvas');
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, '0');
+      const name = `work-hero-result-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.png`;
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast(`戦果カード「${name}」を保存しました！`, 'ok');
+    });
+    $('btnShareNative').addEventListener('click', async () => {
+      const canvas = $('shareCanvas');
+      const txt = $('shareTextArea').value;
+      if (!navigator.share) {
+        showToast('このブラウザは直接共有に未対応です。「PNG画像を保存」＆「テキストをコピー」をご利用ください', 'err');
+        return;
+      }
+      try {
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        const file = blob ? new File([blob], 'work-hero-result.png', { type: 'image/png' }) : null;
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ title: 'ワーク勇者クエスト', text: txt, files: [file] });
+        } else {
+          await navigator.share({ title: 'ワーク勇者クエスト', text: txt });
+        }
+      } catch (_) {}
     });
 
     // ヘッダー操作

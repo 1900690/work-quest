@@ -20,9 +20,10 @@
     <header class="topbar">
       <div class="brand">
         <img id="brandIcon" class="px" alt="勇者アイコン">
-        <h1>ワーク勇者クエスト <span id="appVersionBadge" class="version-badge">v1.4.2</span></h1>
+        <h1>ワーク勇者クエスト <span id="appVersionBadge" class="version-badge">v1.4.3</span></h1>
       </div>
       <div class="top-actions">
+        <button id="btnShare" class="icon-btn" type="button" title="戦果カード画像（PNG）をSNS共有">共有</button>
         <button id="btnPip" class="icon-btn" type="button" title="最前面フローティング小窓タイマー">小窓</button>
         <button id="btnCalm" class="icon-btn" type="button" title="集中ミニマル表示モード">集中表示</button>
         <button id="btnSound" class="icon-btn" type="button" title="効果音切替">SE: ON</button>
@@ -230,7 +231,7 @@
       <div class="start-hero">
         <img id="startHeroImg" class="px" alt="勇者">
         <div class="start-hero-text">
-          <h2>ワーク勇者クエスト <span id="startVersionBadge" class="version-badge">v1.4.2</span></h2>
+          <h2>ワーク勇者クエスト <span id="startVersionBadge" class="version-badge">v1.4.3</span></h2>
           <p>仕事や勉強をしながら勇者を育てて魔王を倒す、作業支援・ドット絵放置RPGです。</p>
         </div>
       </div>
@@ -387,7 +388,30 @@
         </div>
         <div id="settingsSaveStatus" class="save-file-status"></div>
       </div>
-      <div id="settingsVersionInfo" class="settings-version-info">バージョン: v1.4.2</div>
+      <div id="settingsVersionInfo" class="settings-version-info">バージョン: v1.4.3</div>
+    </div>
+  </div>
+
+  <!-- モーダル5：戦果カード画像（PNG）＆SNS共有 -->
+  <div id="shareModal" class="modal-backdrop hidden">
+    <div class="modal-box wide">
+      <div class="modal-title">
+        <span>戦果カード共有（PNG画像）</span>
+        <button id="btnShareClose" class="btn btn-dark btn-xs" type="button">閉じる</button>
+      </div>
+      <label class="share-privacy-row">
+        <input id="shareHideDungeon" type="checkbox" checked>
+        <span>ダンジョン名を隠す（業務案件名を『???の迷宮』にして安全に共有）</span>
+      </label>
+      <div class="share-preview-wrap">
+        <canvas id="shareCanvas" width="640" height="360" class="share-canvas px"></canvas>
+      </div>
+      <textarea id="shareTextArea" class="share-textarea" rows="3" readonly aria-label="共有テキスト"></textarea>
+      <div class="share-actions">
+        <button id="btnShareNative" class="btn btn-emerald btn-sm" type="button">SNSで共有</button>
+        <button id="btnShareDownload" class="btn btn-gold btn-sm" type="button">PNG画像を保存</button>
+        <button id="btnShareCopy" class="btn btn-sky btn-sm" type="button">テキストをコピー</button>
+      </div>
     </div>
   </div>
 
@@ -397,7 +421,7 @@
     <div id="tutHighlight" class="tut-highlight hidden"></div>
     <div id="tutPopover" class="tut-popover centered">
       <div class="tut-head">
-        <span id="tutStepBadge" class="tut-step-badge">STEP 1 / 22</span>
+        <span id="tutStepBadge" class="tut-step-badge">STEP 1 / 23</span>
         <button id="btnTutClose" class="btn btn-dark btn-xs" type="button">× 閉じる</button>
       </div>
       <div class="tut-progress">

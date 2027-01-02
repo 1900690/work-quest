@@ -184,18 +184,15 @@
       <div class="start-divider"><span>セーブデータから続きを始める</span></div>
 
       <div class="start-save-panel">
-        <label class="start-save-label" for="startSaveJsonBox">
-          以前書き出したセーブデータ（JSON）を貼り付けるか、ファイルから読み込んでください。
-        </label>
-        <textarea id="startSaveJsonBox" class="save-box" placeholder="ここにセーブJSONを貼り付けてください"></textarea>
+        <div class="start-save-label">
+          以前ダウンロードしたセーブファイル（.json）を選択すると、続きから再開できます。
+        </div>
         <div class="start-save-actions">
-          <label class="btn btn-dark btn-sm file-label-btn">
-            <input id="startSaveFile" type="file" accept=".json,.txt,application/json,text/plain" hidden>
-            JSONファイルを選択
-          </label>
-          <button id="btnStartImportSave" class="btn btn-sky btn-sm" type="button">
-            セーブデータを読み込む
+          <input id="startSaveFile" type="file" accept=".json,application/json" hidden>
+          <button id="btnStartUploadSave" class="btn btn-sky btn-sm" type="button">
+            JSONファイルをアップロード
           </button>
+          <span id="startSaveFileStatus" class="save-file-status">未選択</span>
         </div>
       </div>
     </div>
@@ -208,7 +205,7 @@
         <span id="dungeonModalTitle">入るダンジョンの名前を決めよう</span>
       </div>
       <p id="dungeonModalDesc" style="font-size:12px;color:var(--muted);">
-        今回の作業や目標をダンジョン名にすると、魔王討伐（または終了）時にその名前を冠したトロフィーがコレクションに刻まれます。
+        今回の作業や目標をダンジョン名にすると、魔王討伐（または終了）時にその名前のトロフィーが記録されます（1ダンジョンにつき1個・クリアで更新）。
       </p>
       <input id="dungeonNameInput" class="modal-input" type="text" maxlength="24" placeholder="例：資料作成の迷宮">
       <div id="dungeonSuggestions" class="chip-row"></div>
@@ -269,17 +266,20 @@
       </div>
       <div class="setting-row">
         <span>敗北周回中、4体撃破ごとに自動再挑戦</span>
-        <button id="setAutoRetryBtn" class="btn btn-sm btn-dark" type="button">OFF</button>
+        <button id="setAutoRetryBtn" class="btn btn-sm btn-emerald" type="button">ON</button>
       </div>
-      <div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;">
-        <div style="font-family:var(--font-px);font-size:12px;color:var(--gold);">セーブデータ引き継ぎ (JSON)</div>
-        <textarea id="saveJsonBox" class="save-box" placeholder="ここにセーブJSONを出力または貼り付け"></textarea>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button id="btnExportSave" class="btn btn-sky btn-sm" type="button">書き出し</button>
-          <button id="btnCopySave" class="btn btn-dark btn-sm" type="button">コピー</button>
-          <button id="btnImportSave" class="btn btn-emerald btn-sm" type="button">読み込み</button>
+      <div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;">
+        <div style="font-family:var(--font-px);font-size:12px;color:var(--gold);">セーブデータ引き継ぎ (JSONファイル)</div>
+        <div class="save-file-note">
+          ブラウザに自動保存されます。バックアップや別端末への引き継ぎは、JSONファイルの保存・アップロード読み込みをご利用ください。
+        </div>
+        <input id="settingsSaveFile" type="file" accept=".json,application/json" hidden>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <button id="btnExportSave" class="btn btn-sky btn-sm" type="button">JSONを保存</button>
+          <button id="btnImportSave" class="btn btn-emerald btn-sm" type="button">JSONを読み込み</button>
           <button id="btnResetSave" class="btn btn-crimson btn-sm" type="button" style="margin-left:auto;">全データ初期化</button>
         </div>
+        <div id="settingsSaveStatus" class="save-file-status"></div>
       </div>
     </div>
   </div>

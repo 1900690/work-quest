@@ -130,7 +130,10 @@
     if (st.dungeon.farmingPrev) {
       $('retryStrip').style.display = 'flex';
       const fw = st.dungeon.failedWave || st.dungeon.wave + 1;
-      $('retryText').textContent = `W${st.dungeon.wave}を自動周回中（敗北した一つ前の敵）`;
+      const remain = Math.max(1, 4 - (st.dungeon.killsInWave || 0));
+      $('retryText').textContent = st.settings.autoRetryBoss
+        ? `W${st.dungeon.wave}を自動周回中（あと${remain}体で自動再挑戦）`
+        : `W${st.dungeon.wave}を自動周回中（敗北した一つ前の敵）`;
       $('btnRetryBoss').textContent = fw >= 10 ? '魔王へ再挑戦' : `W${fw}へ再挑戦`;
     } else {
       $('retryStrip').style.display = 'none';
@@ -856,12 +859,12 @@
     const disp = G.getDungeonDisplayName(st.dungeon.baseName, st.dungeon.clearCount);
 
     const trophiesHtml = st.trophies.length === 0
-      ? '<div class="empty-state">まだトロフィーがありません。<br>Wave 10の魔王を討伐するか、ダンジョンを終了すると名前とスキルツリー入りのトロフィーが保存されます！</div>'
+      ? '<div class="empty-state">まだトロフィーがありません。<br>Wave 10の魔王を討伐するか、ダンジョンを終了すると名前とスキルツリー入りのトロフィーが保存されます（1ダンジョンにつき1個・クリアを重ねると更新）。</div>'
       : `<div class="trophy-grid">${st.trophies.map(t => {
           const icon = t.type === 'clear'
             ? (t.clearCount >= 3 ? 'trophy_crown' : 'trophy_gold')
             : (t.waveReached >= 6 ? 'trophy_silver' : 'trophy_bronze');
-          const dateStr = new Date(t.createdAt).toLocaleDateString('ja-JP');
+          const dateStr = new Date(t.updatedAt || t.createdAt).toLocaleDateString('ja-JP');
           return `
             <div class="trophy-card ${t.type === 'clear' ? 'clear' : ''}" data-trophy="${t.id}">
               <img class="px" src="${S.getDataURL(icon, 3)}" alt="">
@@ -918,6 +921,9 @@
             <span>${n.name}</span>
             <span style="color:var(--gold);font-family:var(--font-px);">Lv.${tr.skillTree[n.id]}/${n.maxLv}</span>
           </div>`).join('')}</div>`;
+    const dateLine = tr.updatedAt && tr.updatedAt !== tr.createdAt
+      ? `記録日: ${new Date(tr.createdAt).toLocaleString('ja-JP')} ／ 更新: ${new Date(tr.updatedAt).toLocaleString('ja-JP')}`
+      : `記録日: ${new Date(tr.createdAt).toLocaleString('ja-JP')}`;
 
     $('trophyModalTitle').textContent = tr.displayName;
     $('trophyModalBody').innerHTML = `
@@ -929,7 +935,7 @@
             種別: ${tr.type === 'clear' ? `魔王討伐クリア (#${tr.clearCount})` : `ダンジョン終了 (到達W${tr.waveReached})`}
           </div>
           <div style="font-size:11px;color:var(--muted);">相手魔王: ${escapeHtml(tr.demonLordName)}</div>
-          <div style="font-size:11px;color:var(--muted);">集中時間: ${tr.focusMinutes}分 ／ 記録日: ${new Date(tr.createdAt).toLocaleString('ja-JP')}</div>
+          <div style="font-size:11px;color:var(--muted);">集中時間: ${tr.focusMinutes}分 ／ ${dateLine}</div>
         </div>
       </div>
       <div style="font-family:var(--font-px);font-size:13px;color:var(--sky);margin-bottom:6px;">刻まれたスキルツリー記録（消費SP: ${tr.spSpent}）</div>
@@ -959,8 +965,8 @@
     $('startModal').classList.add('hidden');
     $('dungeonModalTitle').textContent = isInit ? '入るダンジョンの名前を決めよう' : 'ダンジョンを終了して新しく始める';
     $('dungeonModalDesc').textContent = isInit
-      ? '今日の仕事や目標をダンジョン名にすると、魔王討伐時にその名前・到達Lv・スキルツリーを刻んだトロフィーがもらえます！'
-      : '現在のダンジョンを終了して到達Lvとスキルツリー入りのトロフィーを記録し、新しいダンジョンへ出発します。';
+      ? '今日の仕事や目標をダンジョン名にすると、1ダンジョンにつき1個のトロフィーに名前・到達Lv・スキルツリーが刻まれます！'
+      : '現在のダンジョンのトロフィー（1ダンジョン1個）を最新記録で更新して保存し、新しいダンジョンへ出発します。';
     $('btnDungeonCancel').style.display = 'inline-flex';
     $('btnDungeonCancel').textContent = isInit ? '戻る' : 'キャンセル';
     $('btnDungeonSubmit').textContent = isInit ? '冒険をはじめる' : 'トロフィー記録して出発';
@@ -1013,7 +1019,7 @@
           <li>魔王を倒すとクリア数が加算され、敵が強化された状態で周回が続きます。</li>
         </ul>
         <div class="tut-note">
-          敗北・時間切れでも最初には戻らず、<strong>1つ前のWaveを自動周回</strong>します。画面下に表示される<strong>「再挑戦する」</strong>ボタンでいつでも再戦できます。
+          敗北・時間切れでも最初には戻らず、<strong>1つ前のWaveを自動周回</strong>します。<strong>自動再挑戦はデフォルトでON</strong>（設定で切替可）で、画面下の<strong>「再挑戦する」</strong>ボタンから手動でも再戦できます。
         </div>
       `
     },
@@ -1057,7 +1063,7 @@
           <li><strong>集中表示</strong>：背景や揺れを抑える省電力モード。作業中に動きを抑えたいときにおすすめです。</li>
           <li><strong>SE: ON / OFF</strong>：8-bit効果音のオン／オフを切り替えます。</li>
           <li><strong>遊び方</strong>：いつでもこのチュートリアルを最初から見返せます。</li>
-          <li><strong>設定</strong>：音量・完了通知・自動再挑戦・<strong>セーブJSONの書き出し／読み込み／初期化</strong>ができます。</li>
+          <li><strong>設定</strong>：音量・完了通知・自動再挑戦・<strong>セーブJSONファイルの保存／読み込み／初期化</strong>ができます。</li>
         </ul>
       `
     },
@@ -1188,11 +1194,12 @@
       target: '.menu-card',
       tab: 'trophy',
       subFocus: '.tab-btn[data-tab="trophy"]',
-      tags: ['終了して新ダンジョンへ', 'スキルツリー記録'],
+      tags: ['1ダンジョン1個', '終了して新ダンジョンへ', 'スキルツリー記録'],
       body: `
         <ul>
           <li>現在のダンジョン名・相手の魔王・クリア数・集中時間・進行Waveを確認できます。</li>
-          <li><strong>「終了して新ダンジョンへ」</strong>を押すと今の記録をトロフィーに残し、新しい作業名のダンジョンへ出発できます。</li>
+          <li>トロフィーは<strong>1ダンジョンにつき1個</strong>保存され、クリアや終了のたびに最新記録で更新されます。</li>
+          <li><strong>「終了して新ダンジョンへ」</strong>を押すと今の記録を更新して新しい作業名のダンジョンへ出発できます。</li>
           <li>下のトロフィーカードをクリックすると、<strong>到達Lvと当時のスキルツリー図</strong>をいつでも見返せます。</li>
         </ul>
       `
@@ -1442,7 +1449,8 @@
           return;
         }
         if (ev === 'clear' && payload) {
-          showToast(`魔王討伐！トロフィー「${payload.displayName}」を獲得！`, 'ok');
+          const isUpdate = payload.updatedAt && payload.createdAt && payload.updatedAt !== payload.createdAt;
+          showToast(`魔王討伐！トロフィー「${payload.displayName}」を${isUpdate ? '更新' : '獲得'}！`, 'ok');
         }
         if (ev === 'timerComplete' && payload) {
           showToast(`集中完了！召喚キー +${payload.keys} / SP +${payload.sp} ガチャ開放！`, 'ok');
@@ -1470,6 +1478,56 @@
       openStartModal();
     } else if (offline) {
       showToast(`放置報酬：+${D.formatNum(offline.goldEarn)}G / EXP+${D.formatNum(offline.expEarn)}`, 'ok');
+    }
+
+    // JSONセーブファイル入出力ヘルパー
+    function makeSaveFileName() {
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, '0');
+      return `work-hero-save-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.json`;
+    }
+
+    function downloadSaveFile() {
+      const jsonStr = G.exportSaveJSON();
+      const filename = makeSaveFileName();
+      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return filename;
+    }
+
+    function handleSaveFileUpload(file, { confirmOverwrite = false, statusEl = null, onSuccess = null } = {}) {
+      if (!file) return;
+      if (confirmOverwrite && G.getState().initialized) {
+        if (!confirm(`「${file.name}」を読み込んで現在のセーブデータを上書きしますか？`)) {
+          return;
+        }
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const txt = String(reader.result || '').trim();
+        if (!txt || !G.importSaveJSON(txt)) {
+          if (statusEl) statusEl.textContent = `読み込み失敗: ${file.name}`;
+          showToast('セーブデータの形式が正しくありません（JSONファイルを確認してください）', 'err');
+          return;
+        }
+        if (statusEl) statusEl.textContent = `読み込み済: ${file.name}`;
+        syncSettingsUI();
+        updateHUD();
+        renderTab();
+        if (onSuccess) onSuccess(file);
+      };
+      reader.onerror = () => {
+        if (statusEl) statusEl.textContent = `読み込み失敗: ${file.name}`;
+        showToast('ファイルの読み込みに失敗しました', 'err');
+      };
+      reader.readAsText(file, 'utf-8');
     }
 
     // タブ切替
@@ -1512,7 +1570,7 @@
     });
     $('btnSettingsClose').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
 
-    // 初回スタート画面（チュートリアル開始＆セーブデータ入力）
+    // 初回スタート画面（チュートリアル開始＆セーブJSONファイルアップロード）
     $('btnStartTutorial').addEventListener('click', () => {
       FX.unlock();
       FX.click();
@@ -1524,39 +1582,28 @@
       closeStartModal();
       openDungeonModal('init');
     });
+    $('btnStartUploadSave').addEventListener('click', () => {
+      FX.unlock();
+      FX.click();
+      $('startSaveFile').click();
+    });
     $('startSaveFile').addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        $('startSaveJsonBox').value = String(reader.result || '');
-        showToast('ファイルを読み込みました。「セーブデータを読み込む」を押してください', 'ok');
-      };
-      reader.onerror = () => {
-        showToast('ファイルの読み込みに失敗しました', 'err');
-      };
-      reader.readAsText(file, 'utf-8');
       e.target.value = '';
-    });
-    $('btnStartImportSave').addEventListener('click', () => {
-      FX.unlock();
-      const txt = $('startSaveJsonBox').value.trim();
-      if (!txt) return showToast('セーブデータのJSONを貼り付けてください', 'err');
-      if (G.importSaveJSON(txt)) {
-        $('startSaveJsonBox').value = '';
-        closeStartModal();
-        syncSettingsUI();
-        updateHUD();
-        renderTab();
-        if (!G.getState().initialized) {
-          openDungeonModal('init');
-          showToast('セーブデータを読み込みました。ダンジョン名を入力してください', 'ok');
-        } else {
-          showToast('セーブデータを読み込みました！続きから再開します', 'ok');
+      if (!file) return;
+      handleSaveFileUpload(file, {
+        confirmOverwrite: false,
+        statusEl: $('startSaveFileStatus'),
+        onSuccess: () => {
+          closeStartModal();
+          if (!G.getState().initialized) {
+            openDungeonModal('init');
+            showToast('セーブファイルを読み込みました。ダンジョン名を入力してください', 'ok');
+          } else {
+            showToast('セーブファイルを読み込みました！続きから再開します', 'ok');
+          }
         }
-      } else {
-        showToast('セーブデータの形式が正しくありません', 'err');
-      }
+      });
     });
 
     // チュートリアル操作
@@ -1695,37 +1742,44 @@
       syncSettingsUI();
     });
     $('btnExportSave').addEventListener('click', () => {
-      $('saveJsonBox').value = G.exportSaveJSON();
-      showToast('現在のセーブJSONを書き出しました', 'ok');
-    });
-    $('btnCopySave').addEventListener('click', async () => {
-      const txt = $('saveJsonBox').value || G.exportSaveJSON();
-      $('saveJsonBox').value = txt;
+      FX.unlock();
+      FX.click();
       try {
-        await navigator.clipboard.writeText(txt);
-        showToast('クリップボードにコピーしました', 'ok');
+        const filename = downloadSaveFile();
+        $('settingsSaveStatus').textContent = `保存済: ${filename}`;
+        showToast(`セーブファイル「${filename}」を出力しました`, 'ok');
       } catch (_) {
-        $('saveJsonBox').select();
-        showToast('テキストを選択しました。手動でコピーしてください');
+        showToast('セーブファイルの出力に失敗しました', 'err');
       }
     });
     $('btnImportSave').addEventListener('click', () => {
-      const txt = $('saveJsonBox').value.trim();
-      if (!txt) return showToast('セーブJSONを貼り付けてください', 'err');
-      if (G.importSaveJSON(txt)) {
-        showToast('セーブデータを復元しました！', 'ok');
-        $('settingsModal').classList.add('hidden');
-        syncSettingsUI();
-        updateHUD();
-        renderTab();
-        if (!G.getState().initialized) openStartModal();
-      } else {
-        showToast('セーブデータの形式が正しくありません', 'err');
-      }
+      FX.unlock();
+      FX.click();
+      $('settingsSaveFile').click();
+    });
+    $('settingsSaveFile').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      handleSaveFileUpload(file, {
+        confirmOverwrite: true,
+        statusEl: $('settingsSaveStatus'),
+        onSuccess: () => {
+          $('settingsModal').classList.add('hidden');
+          if (!G.getState().initialized) {
+            openStartModal();
+            showToast('セーブファイルを読み込みました', 'ok');
+          } else {
+            showToast(`セーブファイル「${file.name}」から復元しました！`, 'ok');
+          }
+        }
+      });
     });
     $('btnResetSave').addEventListener('click', () => {
       if (confirm('すべてのセーブデータとトロフィーを初期化します。よろしいですか？')) {
         G.resetSave();
+        $('settingsSaveStatus').textContent = '';
+        $('startSaveFileStatus').textContent = '未選択';
         $('settingsModal').classList.add('hidden');
         openStartModal();
         updateHUD();

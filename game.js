@@ -53,6 +53,7 @@ window.Game = (() => {
       },
       // 現在のダンジョン
       dungeon: {
+        id: '',
         baseName: '',
         clearCount: 0,
         wave: 1, // 1..9 通常敵, 10 魔王
@@ -86,7 +87,7 @@ window.Game = (() => {
         sound: true,
         volume: 0.25,
         notifications: false,
-        autoRetryBoss: false,
+        autoRetryBoss: true,
         calmMode: false,
         buyMult: 1
       }
@@ -573,10 +574,41 @@ window.Game = (() => {
     }
   }
 
+  function makeDungeonId(startedAt = Date.now()) {
+    return `dg_${startedAt}_${Math.floor(Math.random() * 1000)}`;
+  }
+
+  function getCurrentDungeonId() {
+    if (!state.dungeon.id) {
+      state.dungeon.id = `dg_${Number(state.dungeon.startedAt) || 0}`;
+    }
+    return state.dungeon.id;
+  }
+
+  function isTrophyFromCurrentDungeon(trophy, dungeonId, baseName, startedAt) {
+    if (!trophy || typeof trophy !== 'object') return false;
+    if (trophy.dungeonId) return trophy.dungeonId === dungeonId;
+    if (!startedAt) return false;
+    const ts = Date.parse(trophy.updatedAt || trophy.createdAt);
+    return trophy.dungeonBaseName === baseName && Number.isFinite(ts) && ts >= startedAt - 1000;
+  }
+
   function recordTrophy(type) {
     const clearNum = state.dungeon.clearCount;
     const baseName = state.dungeon.baseName || 'はじまりのダンジョン';
+    const dungeonId = getCurrentDungeonId();
+    const startedAt = Number(state.dungeon.startedAt) || 0;
     const boss = getCurrentDemonLord();
+
+    // 同じダンジョンに紐づく既存トロフィーがあれば1個に統合・更新する
+    const matching = [];
+    const others = [];
+    for (const t of state.trophies) {
+      if (isTrophyFromCurrentDungeon(t, dungeonId, baseName, startedAt)) matching.push(t);
+      else others.push(t);
+    }
+    const existing = matching.find(t => t.type === 'clear') || matching[0] || null;
+
     const treeCopy = {};
     let spSpent = 0;
     for (const node of D.SKILL_TREE) {
@@ -586,25 +618,38 @@ window.Game = (() => {
         spSpent += lv * node.cost;
       }
     }
+
+    const nowIso = new Date().toISOString();
+    const existingClearCount = existing ? (existing.clearCount || 0) : 0;
+    const finalType = (existing && existing.type === 'clear') ? 'clear' : type;
+    const finalClearCount = Math.max(clearNum, existingClearCount);
+    const curMaxWave = Math.max(state.dungeon.wave || 1, state.dungeon.failedWave || 0);
+    const finalWaveReached = finalType === 'clear'
+      ? 10
+      : Math.max(existing ? (existing.waveReached || 1) : 1, curMaxWave);
+    const keepClearedBoss = type === 'end' && existing && existing.type === 'clear';
+
     const trophy = {
-      id: 'tr_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-      type, // 'clear' | 'end'
+      id: existing ? existing.id : ('tr_' + Date.now() + '_' + Math.floor(Math.random() * 1000)),
+      dungeonId,
+      type: finalType, // 'clear' | 'end'
       dungeonBaseName: baseName,
-      displayName: type === 'clear'
-        ? `${baseName}（クリア${clearNum}）`
-        : `${baseName}（到達W${state.dungeon.wave}）`,
-      clearCount: clearNum,
-      reachedLevel: state.heroLv,
-      waveReached: state.dungeon.wave,
-      demonLordName: boss.fullName,
-      demonLordSprite: boss.sprite,
+      displayName: finalType === 'clear'
+        ? `${baseName}（クリア${finalClearCount}）`
+        : `${baseName}（到達W${finalWaveReached}）`,
+      clearCount: finalClearCount,
+      reachedLevel: Math.max(state.heroLv, existing ? (existing.reachedLevel || 1) : 1),
+      waveReached: finalWaveReached,
+      demonLordName: keepClearedBoss ? existing.demonLordName : boss.fullName,
+      demonLordSprite: keepClearedBoss ? existing.demonLordSprite : boss.sprite,
       focusMinutes: Math.round(state.dungeon.focusMinutes * 10) / 10,
       spSpent,
       skillTree: treeCopy,
-      createdAt: new Date().toISOString()
+      createdAt: existing && existing.createdAt ? existing.createdAt : nowIso,
+      updatedAt: nowIso
     };
-    state.trophies.unshift(trophy);
-    if (state.trophies.length > 100) state.trophies.pop();
+    state.trophies = [trophy, ...others];
+    if (state.trophies.length > 100) state.trophies.length = 100;
     return trophy;
   }
 
@@ -1608,8 +1653,10 @@ window.Game = (() => {
     if (savePrevTrophy && state.initialized && state.dungeon.baseName) {
       awarded = recordTrophy('end');
     }
+    const startedAt = Date.now();
     state.initialized = true;
     state.dungeon = {
+      id: makeDungeonId(startedAt),
       baseName: name,
       clearCount: 0,
       wave: 1,
@@ -1617,7 +1664,7 @@ window.Game = (() => {
       farmingPrev: false,
       failedWave: null,
       focusMinutes: 0,
-      startedAt: Date.now()
+      startedAt
     };
     const s = calculateStats();
     battle.heroHp = s.maxHp;
@@ -1631,6 +1678,67 @@ window.Game = (() => {
   }
 
   // ===== セーブ／ロード／オフライン報酬 =====
+  function isPlainObject(v) {
+    return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function applyParsedSave(parsed) {
+    const fresh = createInitialState();
+    const mergedDungeon = { ...fresh.dungeon, ...(isPlainObject(parsed.dungeon) ? parsed.dungeon : {}) };
+    if (!mergedDungeon.id && parsed.initialized) {
+      mergedDungeon.id = `dg_${Number(mergedDungeon.startedAt) || 0}`;
+    }
+    state = {
+      ...fresh,
+      ...parsed,
+      statusLv: { ...fresh.statusLv, ...(isPlainObject(parsed.statusLv) ? parsed.statusLv : {}) },
+      ownedEquip: isPlainObject(parsed.ownedEquip) ? { ...parsed.ownedEquip } : { ...fresh.ownedEquip },
+      equippedEquip: { ...fresh.equippedEquip, ...(isPlainObject(parsed.equippedEquip) ? parsed.equippedEquip : {}) },
+      ownedSkills: isPlainObject(parsed.ownedSkills) ? { ...parsed.ownedSkills } : { ...fresh.ownedSkills },
+      equippedSkills: Array.isArray(parsed.equippedSkills) ? parsed.equippedSkills.slice(0, 4) : [...fresh.equippedSkills],
+      ownedComp: isPlainObject(parsed.ownedComp) ? { ...parsed.ownedComp } : { ...fresh.ownedComp },
+      equippedComp: Array.isArray(parsed.equippedComp) ? parsed.equippedComp.slice(0, 4) : [...fresh.equippedComp],
+      skillTree: isPlainObject(parsed.skillTree) ? { ...parsed.skillTree } : {},
+      trophies: Array.isArray(parsed.trophies) ? parsed.trophies.filter(isPlainObject) : [],
+      gacha: {
+        equip: { ...fresh.gacha.equip, ...(isPlainObject(parsed.gacha?.equip) ? parsed.gacha.equip : {}) },
+        skill: { ...fresh.gacha.skill, ...(isPlainObject(parsed.gacha?.skill) ? parsed.gacha.skill : {}) },
+        comp:  { ...fresh.gacha.comp,  ...(isPlainObject(parsed.gacha?.comp)  ? parsed.gacha.comp  : {}) }
+      },
+      dungeon: mergedDungeon,
+      timer: { ...fresh.timer, ...(isPlainObject(parsed.timer) ? parsed.timer : {}) },
+      stats: { ...fresh.stats, ...(isPlainObject(parsed.stats) ? parsed.stats : {}) },
+      settings: { ...fresh.settings, ...(isPlainObject(parsed.settings) ? parsed.settings : {}) }
+    };
+    while (state.equippedSkills.length < 4) state.equippedSkills.push(null);
+    while (state.equippedComp.length < 4) state.equippedComp.push(null);
+    FX.setEnabled(state.settings.sound);
+    FX.setVolume(state.settings.volume);
+
+    // 日付ロールオーバー
+    const td = todayStr();
+    if (state.stats.todayDate !== td) {
+      state.stats.todayDate = td;
+      state.stats.todayMinutes = 0;
+    }
+
+    // 放置（オフライン）ゴールド＆EXP報酬（最大8時間・キーは絶対に付与しない！）
+    const elapsedSec = Math.floor((Date.now() - (Number(parsed.lastTickAt) || Date.now())) / 1000);
+    if (state.initialized && elapsedSec >= 120) {
+      const capped = Math.min(elapsedSec, 8 * 3600);
+      const safeWave = Math.min(9, Math.max(1, state.dungeon.wave));
+      const eStat = getEnemyStats(state.dungeon.clearCount, safeWave);
+      const stats = calculateStats();
+      const killsEst = Math.max(1, Math.floor(capped / 6));
+      const goldEarn = Math.round(killsEst * eStat.gold * stats.goldMult * 0.6);
+      const expEarn = Math.round(killsEst * eStat.exp * stats.expMult * 0.5);
+      state.gold += goldEarn;
+      gainExp(expEarn);
+      return { elapsedSec: capped, goldEarn, expEarn };
+    }
+    return null;
+  }
+
   function save() {
     try {
       state.lastTickAt = Date.now();
@@ -1651,54 +1759,16 @@ window.Game = (() => {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') return null;
-      const fresh = createInitialState();
-      state = {
-        ...fresh,
-        ...parsed,
-        statusLv: { ...fresh.statusLv, ...(parsed.statusLv || {}) },
-        equippedEquip: { ...fresh.equippedEquip, ...(parsed.equippedEquip || {}) },
-        gacha: {
-          equip: { ...fresh.gacha.equip, ...(parsed.gacha?.equip || {}) },
-          skill: { ...fresh.gacha.skill, ...(parsed.gacha?.skill || {}) },
-          comp:  { ...fresh.gacha.comp,  ...(parsed.gacha?.comp  || {}) }
-        },
-        dungeon: { ...fresh.dungeon, ...(parsed.dungeon || {}) },
-        timer: { ...fresh.timer, ...(parsed.timer || {}) },
-        stats: { ...fresh.stats, ...(parsed.stats || {}) },
-        settings: { ...fresh.settings, ...(parsed.settings || {}) }
-      };
-      FX.setEnabled(state.settings.sound);
-      FX.setVolume(state.settings.volume);
-
-      // 日付ロールオーバー
-      const td = todayStr();
-      if (state.stats.todayDate !== td) {
-        state.stats.todayDate = td;
-        state.stats.todayMinutes = 0;
-      }
-
-      // 放置（オフライン）ゴールド＆EXP報酬（最大8時間・キーは絶対に付与しない！）
-      const elapsedSec = Math.floor((Date.now() - (parsed.lastTickAt || Date.now())) / 1000);
-      if (state.initialized && elapsedSec >= 120) {
-        const capped = Math.min(elapsedSec, 8 * 3600);
-        const safeWave = Math.min(9, Math.max(1, state.dungeon.wave));
-        const eStat = getEnemyStats(state.dungeon.clearCount, safeWave);
-        const stats = calculateStats();
-        const killsEst = Math.max(1, Math.floor(capped / 6));
-        const goldEarn = Math.round(killsEst * eStat.gold * stats.goldMult * 0.6);
-        const expEarn = Math.round(killsEst * eStat.exp * stats.expMult * 0.5);
-        state.gold += goldEarn;
-        gainExp(expEarn);
-        return { elapsedSec: capped, goldEarn, expEarn };
-      }
-      return null;
+      if (!isPlainObject(parsed)) return null;
+      return applyParsedSave(parsed);
     } catch (_) {
       return null;
     }
   }
 
   function exportSaveJSON() {
+    state.lastTickAt = Date.now();
+    save();
     return JSON.stringify(state, null, 2);
   }
 
@@ -1706,11 +1776,11 @@ window.Game = (() => {
     try {
       const cleaned = String(jsonStr || '').replace(/^\uFEFF/, '').trim();
       const parsed = JSON.parse(cleaned);
-      if (!parsed || typeof parsed !== 'object' || !parsed.dungeon) {
+      if (!isPlainObject(parsed) || !isPlainObject(parsed.dungeon)) {
         return false;
       }
-      localStorage.setItem(SAVE_KEY, JSON.stringify(parsed));
-      load();
+      applyParsedSave(parsed);
+      save();
       battle.projectiles = [];
       battle.coins = [];
       battle.texts = [];
@@ -1718,6 +1788,12 @@ window.Game = (() => {
       battle.vfx = [];
       battle.currentBoss = null;
       battle.isBossWave = false;
+      battle.skillCds = [0, 0, 0, 0];
+      battle.compCds = [0, 0, 0, 0];
+      battle.hasteTimer = 0;
+      battle.atkBuffTimer = 0;
+      battle.bannerTimer = 0;
+      checkTimerCompletion();
       const s = calculateStats();
       battle.heroMaxHp = s.maxHp;
       battle.heroHp = s.maxHp;
@@ -1731,7 +1807,9 @@ window.Game = (() => {
   }
 
   function resetSave() {
-    localStorage.removeItem(SAVE_KEY);
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch (_) {}
     state = createInitialState();
     battle.enemies = [];
     battle.projectiles = [];
@@ -1739,7 +1817,15 @@ window.Game = (() => {
     battle.texts = [];
     battle.particles = [];
     battle.vfx = [];
+    battle.currentBoss = null;
+    battle.isBossWave = false;
+    battle.skillCds = [0, 0, 0, 0];
+    battle.compCds = [0, 0, 0, 0];
+    battle.hasteTimer = 0;
+    battle.atkBuffTimer = 0;
+    battle.bannerTimer = 0;
     const s = calculateStats();
+    battle.heroMaxHp = s.maxHp;
     battle.heroHp = s.maxHp;
     notifyUI('full');
   }

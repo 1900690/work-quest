@@ -1310,43 +1310,155 @@ window.Sprites = (() => {
     ]
   };
 
-  // 小文字/大文字タイポ安全のための大文字K補正
+  // ===== 16-bit 高精細レンダリングエンジン（Scale2x/EPX + 立体シェーディング + カラー縁取り） =====
   const canvasCache = new Map();
   const dataUrlCache = new Map();
 
+  function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function rgbToCss(r, g, b, a = 255) {
+    return a >= 255
+      ? `rgb(${Math.max(0, Math.min(255, r | 0))},${Math.max(0, Math.min(255, g | 0))},${Math.max(0, Math.min(255, b | 0))})`
+      : `rgba(${Math.max(0, Math.min(255, r | 0))},${Math.max(0, Math.min(255, g | 0))},${Math.max(0, Math.min(255, b | 0))},${(a / 255).toFixed(2)})`;
+  }
+
+  function shadeColor(hex, factor) {
+    const [r, g, b] = hexToRgb(hex);
+    if (factor >= 1) {
+      const t = Math.min(1, factor - 1);
+      return rgbToCss(r + (255 - r) * t, g + (255 - g) * t, b + (255 - b) * t);
+    }
+    return rgbToCss(r * factor, g * factor, b * factor);
+  }
+
+  function isOutlineChar(ch) {
+    return ch === 'k' || ch === 'K';
+  }
+
+  function build16BitCanvas(rows, flipX = false) {
+    const h = rows.length;
+    const w = rows[0].length;
+
+    // 1. 元のグリッドを文字配列に展開（反転対応）
+    const grid = [];
+    for (let y = 0; y < h; y++) {
+      const srcRow = rows[y];
+      const r = [];
+      for (let x = 0; x < w; x++) {
+        const rawCh = srcRow[flipX ? w - 1 - x : x] || '.';
+        r.push(rawCh === 'K' ? 'k' : rawCh);
+      }
+      grid.push(r);
+    }
+
+    const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? '.' : grid[y][x];
+    const has = (ch) => Boolean(PAL[ch]);
+
+    // 2. 16-bit用 Scale2x (EPX) で 2倍解像度へ滑らか補間
+    const outW = w * 2;
+    const outH = h * 2;
+    const up = Array.from({ length: outH }, () => Array(outW).fill('.'));
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const P = at(x, y);
+        const A = at(x, y - 1);
+        const B = at(x + 1, y);
+        const C = at(x - 1, y);
+        const D = at(x, y + 1);
+        let p1 = P, p2 = P, p3 = P, p4 = P;
+        if (C === A && C !== D && A !== B) p1 = A;
+        if (A === B && A !== C && B !== D) p2 = B;
+        if (D === C && D !== B && C !== A) p3 = C;
+        if (B === D && B !== A && D !== C) p4 = D;
+        up[y * 2][x * 2] = p1;
+        up[y * 2][x * 2 + 1] = p2;
+        up[y * 2 + 1][x * 2] = p3;
+        up[y * 2 + 1][x * 2 + 1] = p4;
+      }
+    }
+
+    // 3. 立体シェーディング＆カラーアウトラインを適用して描画
+    const c = document.createElement('canvas');
+    c.width = outW;
+    c.height = outH;
+    const ctx = c.getContext('2d');
+
+    const upAt = (x, y) => (x < 0 || y < 0 || x >= outW || y >= outH) ? '.' : up[y][x];
+
+    for (let y = 0; y < outH; y++) {
+      for (let x = 0; x < outW; x++) {
+        const ch = up[y][x];
+        const baseHex = PAL[ch];
+        if (!baseHex) continue;
+
+        if (isOutlineChar(ch)) {
+          // 黒縁取りを隣接する内部色の暗色（16-bitカラーアウトライン）に寄せる
+          const neighbors = [upAt(x - 1, y), upAt(x + 1, y), upAt(x, y - 1), upAt(x, y + 1)];
+          const colored = neighbors.find(n => n !== '.' && !isOutlineChar(n) && PAL[n]);
+          if (colored) {
+            const [r, g, b] = hexToRgb(PAL[colored]);
+            ctx.fillStyle = rgbToCss(r * 0.28 + 12, g * 0.26 + 10, b * 0.30 + 18);
+          } else {
+            ctx.fillStyle = '#181a24';
+          }
+          ctx.fillRect(x, y, 1, 1);
+          continue;
+        }
+
+        // 左上からの光・右下の影を計算（16-bit風の丸みと立体感）
+        const nTop = upAt(x, y - 1);
+        const nLeft = upAt(x - 1, y);
+        const nBot = upAt(x, y + 1);
+        const nRight = upAt(x + 1, y);
+        const topEdge = nTop === '.' || isOutlineChar(nTop);
+        const leftEdge = nLeft === '.' || isOutlineChar(nLeft);
+        const botEdge = nBot === '.' || isOutlineChar(nBot);
+        const rightEdge = nRight === '.' || isOutlineChar(nRight);
+
+        let factor = 1.0;
+        if (topEdge && leftEdge) factor = 1.24;
+        else if (topEdge || leftEdge) factor = 1.12;
+        else if (botEdge && rightEdge) factor = 0.78;
+        else if (botEdge || rightEdge) factor = 0.87;
+        else if ((x + y) % 2 === 0 && (nTop !== ch || nLeft !== ch)) factor = 1.05;
+
+        // 細かいドット縦グラデーションで質感アップ
+        const grad = 1.04 - (y / Math.max(1, outH)) * 0.1;
+        ctx.fillStyle = shadeColor(baseHex, factor * grad);
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+
+    // 4. 外周に極細の控えめなディザハイライト（視認性向上）
+    c._logicalW = w;
+    c._logicalH = h;
+    return c;
+  }
+
   function getCanvas(key, flipX = false) {
-    const cacheKey = key + (flipX ? '_flip' : '');
+    const cacheKey = key + (flipX ? '_flip16' : '_16');
     if (canvasCache.has(cacheKey)) return canvasCache.get(cacheKey);
     const rows = RAW[key];
     if (!rows) return null;
-    const h = rows.length;
-    const w = rows[0].length;
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext('2d');
-    for (let y = 0; y < h; y++) {
-      const row = rows[y];
-      for (let x = 0; x < w; x++) {
-        const ch = row[x] === 'K' ? 'k' : row[x];
-        const col = PAL[ch];
-        if (!col) continue;
-        ctx.fillStyle = col;
-        ctx.fillRect(flipX ? w - 1 - x : x, y, 1, 1);
-      }
-    }
+    const c = build16BitCanvas(rows, flipX);
     canvasCache.set(cacheKey, c);
     return c;
   }
 
   function getDataURL(key, scale = 3) {
-    const cacheKey = key + '@' + scale;
+    const cacheKey = key + '@16_' + scale;
     if (dataUrlCache.has(cacheKey)) return dataUrlCache.get(cacheKey);
     const src = getCanvas(key, false);
     if (!src) return '';
+    // 16-bitの2倍解像度を活かして高精細DataURLを生成
     const c = document.createElement('canvas');
-    c.width = src.width * scale;
-    c.height = src.height * scale;
+    const targetScale = Math.max(1, Math.round(scale));
+    c.width = src.width * Math.max(1, Math.round(targetScale / 2));
+    c.height = src.height * Math.max(1, Math.round(targetScale / 2));
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(src, 0, 0, c.width, c.height);
@@ -1358,10 +1470,12 @@ window.Sprites = (() => {
   function draw(ctx, key, x, y, scale = 2, flipX = false, alpha = 1) {
     const img = getCanvas(key, flipX);
     if (!img) return;
+    const lw = img._logicalW || (img.width / 2);
+    const lh = img._logicalH || (img.height / 2);
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, Math.round(x), Math.round(y), img.width * scale, img.height * scale);
+    ctx.drawImage(img, Math.round(x), Math.round(y), lw * scale, lh * scale);
     ctx.restore();
   }
 

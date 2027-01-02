@@ -1,7 +1,7 @@
 // ============================================================
 // sw.js - オフライン動作・PWA対応 Service Worker (v1.4.1 / Network First)
 // ============================================================
-const CACHE_NAME = 'work-hero-v1.4.1';
+const CACHE_NAME = 'work-hero-v1.4.2';
 const ASSETS = [
   './',
   './index.html',

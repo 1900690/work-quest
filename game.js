@@ -3,7 +3,7 @@
 // ============================================================
 window.Game = (() => {
   const SAVE_KEY = 'work_hero_rpg_save_v1';
-  const APP_VERSION = 'v1.4';
+  const APP_VERSION = 'v1.4.2';
   const ACHIEVEMENTS = [
     { id: 'early_bird',  name: '朝活の勇者',     icon: '☀', desc: '朝9時前に集中セッションを完了' },
     { id: 'night_owl',   name: '夜更かし賢者',   icon: '☾', desc: '22時以降に集中セッションを完了' },

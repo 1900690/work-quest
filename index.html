@@ -2,9 +2,10 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'self'; form-action 'none';">
   <title>ワーク勇者クエスト - 仕事が捗るドット絵放置RPG</title>
-  <meta name="description" content="PCやスマホで仕事をしながら勇者を育てる横スクロール・ドット絵放置RPG。集中タイマー終了後にガチャが開放され、魔王討伐でダンジョン名とスキルツリーを刻んだトロフィーを獲得できます。">
+  <meta name="description" content="PCやスマホで仕事をしながら勇者を育てる横スクロール・ドット絵放置RPG。集中タイマー稼働中だけ戦闘が進み、終了後にガチャが開放されます。">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231d222c'/%3E%3Crect x='5' y='2' width='6' height='3' fill='%23f5c747'/%3E%3Crect x='5' y='5' width='6' height='4' fill='%23f2c39d'/%3E%3Crect x='3' y='9' width='10' height='4' fill='%233b82d6'/%3E%3Crect x='2' y='9' width='2' height='4' fill='%23e04f4f'/%3E%3Crect x='12' y='9' width='2' height='4' fill='%23e04f4f'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20,15 +21,32 @@
         <h1>ワーク勇者クエスト</h1>
       </div>
       <div class="top-actions">
-        <button id="btnCalm" class="icon-btn" type="button" title="集中省電力モード">集中表示</button>
+        <button id="btnPip" class="icon-btn" type="button" title="最前面フローティング小窓タイマー">小窓</button>
+        <button id="btnCalm" class="icon-btn" type="button" title="集中ミニマル表示モード">集中表示</button>
         <button id="btnSound" class="icon-btn" type="button" title="効果音切替">SE: ON</button>
         <button id="btnTutorial" class="icon-btn" type="button" title="チュートリアル・各ボタンの使い方">遊び方</button>
         <button id="btnSettings" class="icon-btn" type="button" title="設定・セーブ管理">設定</button>
       </div>
     </header>
 
+    <!-- タイマー完了・休憩完了のワンクリック導線バナー -->
+    <div id="completeBanner" class="complete-banner hidden" role="status" aria-live="polite">
+      <div id="completeBannerText" class="complete-banner-text">集中完了！</div>
+      <div id="completeBannerActions" class="complete-banner-actions"></div>
+      <button id="btnCloseCompleteBanner" class="btn btn-dark btn-xs" type="button" aria-label="閉じる">×</button>
+    </div>
+
+    <!-- 控えめなバックアップリマインド -->
+    <div id="backupReminder" class="backup-reminder hidden" role="status">
+      <span id="backupReminderText">未保存の集中記録がたまっています。バックアップをおすすめします。</span>
+      <div class="backup-reminder-actions">
+        <button id="btnQuickExport" class="btn btn-sky btn-xs" type="button">今すぐJSON保存</button>
+        <button id="btnDismissBackup" class="btn btn-dark btn-xs" type="button">あとで</button>
+      </div>
+    </div>
+
     <main class="main-grid">
-      <!-- 左カラム：横スクロールドット絵バトル ＋ 集中タイマー -->
+      <!-- 左カラム：横スクロールドット絵バトル ＋ 集中タイマー ＋ サブタスク -->
       <section class="left-col">
         <div class="battle-card">
           <div class="dungeon-bar">
@@ -44,6 +62,9 @@
 
           <div class="canvas-wrap">
             <canvas id="battleCanvas" class="px"></canvas>
+            <div id="battlePausedOverlay" class="battle-paused-overlay" style="display:none;">
+              <span id="battlePausedText">集中タイマーを開始すると戦闘が進みます</span>
+            </div>
             <div id="bossHud" class="boss-hud" style="display:none;">
               <div class="boss-hud-row">
                 <span id="bossName" class="boss-name">魔王</span>
@@ -81,7 +102,7 @@
               <img id="iconSp" class="px" alt="SP">
               <div class="res-meta">
                 <div class="res-lbl">スキルP</div>
-                <div id="hudSp" class="res-val sp">1</div>
+                <div id="hudSp" class="res-val sp">0</div>
               </div>
             </div>
             <div class="res-cell">
@@ -105,15 +126,18 @@
           </div>
         </div>
 
-        <!-- 仕事集中タイマー（終了後にのみガチャ開放） -->
+        <!-- 仕事集中タイマー（稼働中のみ戦闘進行・終了後にガチャ開放） -->
         <section id="timerCard" class="timer-card">
           <div class="timer-head">
             <div class="timer-title">
               <img id="iconTimer" class="px" alt="タイマー">
-              <span>仕事集中タイマー</span>
+              <span id="timerTitleText">仕事集中タイマー</span>
             </div>
             <div id="timerStreak" class="timer-streak">今日 0分 / 累計 0回</div>
           </div>
+
+          <!-- 集中表示モード用のコンパクト表示（現在ダンジョン名） -->
+          <div id="calmTaskLabel" class="calm-task-label">---</div>
 
           <div id="timerIdleBox">
             <div id="presetRow" class="preset-row" style="margin-bottom:8px;"></div>
@@ -125,18 +149,39 @@
               <div id="rewardPreview" class="reward-preview">完了で 召喚キー +38 / SP +3</div>
               <button id="btnTimerStart" class="btn btn-emerald" type="button">集中スタート</button>
             </div>
+            <div class="break-quick-row">
+              <span class="break-quick-lbl">休憩タイマー:</span>
+              <button id="btnBreak5" class="btn btn-dark btn-xs" type="button">☕ 5分休憩</button>
+              <button id="btnBreak15" class="btn btn-dark btn-xs" type="button">☕ 15分休憩</button>
+            </div>
           </div>
 
           <div id="timerRunningBox" class="timer-running-box" style="display:none;">
             <div class="timer-clock-row">
               <div id="timerClock" class="timer-clock">25:00</div>
-              <button id="btnTimerCancel" class="btn btn-dark btn-sm" type="button">中断</button>
+              <div class="timer-ctrl-btns">
+                <button id="btnTimerPause" class="btn btn-gold btn-sm" type="button">一時停止</button>
+                <button id="btnTimerCancel" class="btn btn-dark btn-sm" type="button">中断</button>
+              </div>
             </div>
             <div class="bar-track" style="height:10px;">
               <div id="timerProgress" class="bar-fill timer" style="width:0%;"></div>
             </div>
-            <div id="timerBuffNote" class="buff-note">集中バフ発動中：獲得ゴールド+50%・EXP+50% / 終了後にガチャ開放！</div>
+            <div id="timerBuffNote" class="buff-note">集中バフ発動中：戦闘進行中・GOLD+50%・EXP+50% ／ 終了後にガチャ開放！</div>
           </div>
+        </section>
+
+        <!-- ダンジョンに紐づくサブタスク（ToDo） -->
+        <section id="subtaskCard" class="subtask-card">
+          <div class="subtask-head">
+            <span class="subtask-title">サブタスク（完了でゴールド＆EXPボーナス）</span>
+            <span id="subtaskCount" class="subtask-count">0 / 0</span>
+          </div>
+          <div id="subtaskList" class="subtask-list"></div>
+          <form id="subtaskForm" class="subtask-form">
+            <input id="subtaskInput" type="text" maxlength="40" placeholder="小タスクを追加（例：見出しを作る）" aria-label="サブタスクを追加">
+            <button class="btn btn-emerald btn-xs" type="submit">追加</button>
+          </form>
         </section>
       </section>
 
@@ -144,12 +189,12 @@
       <section class="right-col">
         <div class="menu-card">
           <nav class="tab-nav" role="tablist">
-            <button class="tab-btn active" data-tab="status" type="button"><img id="tabIcStatus" class="px" alt=""><span>強化</span></button>
-            <button class="tab-btn" data-tab="skill" type="button"><img id="tabIcSkill" class="px" alt=""><span>スキル</span><span id="dotSkill" class="tab-dot" style="display:none;"></span></button>
-            <button class="tab-btn" data-tab="equip" type="button"><img id="tabIcEquip" class="px" alt=""><span>装備</span></button>
-            <button class="tab-btn" data-tab="comp" type="button"><img id="tabIcComp" class="px" alt=""><span>仲間</span></button>
-            <button class="tab-btn" data-tab="gacha" type="button"><img id="tabIcGacha" class="px" alt=""><span>ガチャ</span><span id="dotGacha" class="tab-dot lock"></span></button>
-            <button class="tab-btn" data-tab="trophy" type="button"><img id="tabIcTrophy" class="px" alt=""><span>トロフィー</span></button>
+            <button class="tab-btn active" data-tab="status" type="button" title="ショートカット: 1"><img id="tabIcStatus" class="px" alt=""><span>強化</span></button>
+            <button class="tab-btn" data-tab="skill" type="button" title="ショートカット: 2"><img id="tabIcSkill" class="px" alt=""><span>スキル</span><span id="dotSkill" class="tab-dot" style="display:none;"></span></button>
+            <button class="tab-btn" data-tab="equip" type="button" title="ショートカット: 3"><img id="tabIcEquip" class="px" alt=""><span>装備</span></button>
+            <button class="tab-btn" data-tab="comp" type="button" title="ショートカット: 4"><img id="tabIcComp" class="px" alt=""><span>仲間</span></button>
+            <button class="tab-btn" data-tab="gacha" type="button" title="ショートカット: 5"><img id="tabIcGacha" class="px" alt=""><span>ガチャ</span><span id="dotGacha" class="tab-dot lock"></span></button>
+            <button class="tab-btn" data-tab="trophy" type="button" title="ショートカット: 6"><img id="tabIcTrophy" class="px" alt=""><span>トロフィー</span></button>
           </nav>
 
           <div id="tabBody" class="tab-body"></div>
@@ -178,7 +223,7 @@
         </button>
       </div>
       <div class="start-hint">
-        初めての方はチュートリアルで各ボタン・タブ・集中タイマーの使い方を順番に確認できます。
+        集中タイマーを動かしている間だけ戦闘が進みます。Spaceで開始/一時停止、1〜6でタブ切替ができます。
       </div>
 
       <div class="start-divider"><span>セーブデータから続きを始める</span></div>
@@ -228,7 +273,8 @@
         <div id="gachaModalSub" style="font-family:var(--font-px);font-size:12px;color:var(--gold);margin-top:4px;"></div>
       </div>
       <div id="gachaResults" class="gacha-results"></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button id="btnGachaMergeEquip" class="btn btn-emerald" type="button">新着を一括合成して最強編成</button>
         <button id="btnGachaOk" class="btn btn-gold" type="button">OK</button>
       </div>
     </div>
@@ -265,11 +311,31 @@
         <button id="setNotifBtn" class="btn btn-sm btn-dark" type="button">有効化</button>
       </div>
       <div class="setting-row">
+        <span>集中終了後に自動で5分休憩を開始</span>
+        <button id="setAutoBreakBtn" class="btn btn-sm btn-dark" type="button">OFF</button>
+      </div>
+      <div class="setting-row">
         <span>敗北周回中、4体撃破ごとに自動再挑戦</span>
         <button id="setAutoRetryBtn" class="btn btn-sm btn-emerald" type="button">ON</button>
       </div>
+      <div class="setting-block">
+        <div class="setting-block-title">集中中の自動強化対象</div>
+        <div class="setting-row compact">
+          <span>ステータス（ゴールド自動強化）</span>
+          <button id="setAutoStatusBtn" class="btn btn-sm btn-emerald" type="button">ON</button>
+        </div>
+        <div class="setting-row compact">
+          <span>アクティブスキル（SP自動消費）</span>
+          <button id="setAutoSkillBtn" class="btn btn-sm btn-dark" type="button">OFF</button>
+        </div>
+        <div class="setting-row compact">
+          <span>スキルツリー（SP自動消費）</span>
+          <button id="setAutoTreeBtn" class="btn btn-sm btn-dark" type="button">OFF</button>
+        </div>
+      </div>
       <div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;">
         <div style="font-family:var(--font-px);font-size:12px;color:var(--gold);">セーブデータ引き継ぎ (JSONファイル)</div>
+        <div id="lastExportInfo" class="save-file-note">最終JSONエクスポート：未保存</div>
         <div class="save-file-note">
           ブラウザに自動保存されます。バックアップや別端末への引き継ぎは、JSONファイルの保存・アップロード読み込みをご利用ください。
         </div>

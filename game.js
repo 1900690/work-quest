@@ -61,19 +61,23 @@ window.Game = (() => {
         farmingPrev: false, // 敗北時: 一つ前の敵を倒し続けるモード
         failedWave: null,   // 負けたWave番号（再挑戦用）
         focusMinutes: 0,
-        startedAt: Date.now()
+        startedAt: Date.now(),
+        subtasks: [] // { id, text, done, rewarded }
       },
       // コレクションされたトロフィー
       trophies: [],
       // 仕事集中タイマー（Date.nowベースでタブ切替・スリープでも正確）
       timer: {
         running: false,
+        paused: false,
+        pausedRemainingMs: 0,
+        mode: 'focus', // 'focus' | 'break'
         durationSec: 25 * 60,
         endAt: 0,
         startedAt: 0,
         presetMinutes: 25
       },
-      // 累計記録
+      // 累計記録・日別ログ・作業別ログ・バックアップ管理
       stats: {
         totalKills: 0,
         totalBossKills: 0,
@@ -81,13 +85,22 @@ window.Game = (() => {
         completedSessions: 0,
         todayDate: todayStr(),
         todayMinutes: 0,
-        totalGachaPulls: 0
+        totalGachaPulls: 0,
+        dailyLogs: {}, // { "YYYY-MM-DD": minutes }
+        workLogs: {},  // { "ダンジョン名": minutes }
+        lastExportAt: null,
+        sessionsSinceExport: 0,
+        minutesSinceExport: 0
       },
       settings: {
         sound: true,
         volume: 0.25,
         notifications: false,
+        autoBreak: false,
         autoRetryBoss: true,
+        autoUpgradeStatus: true,
+        autoUpgradeSkill: false,
+        autoUpgradeTree: false,
         calmMode: false,
         buyMult: 1
       }
@@ -139,6 +152,16 @@ window.Game = (() => {
   let lastFrame = performance.now();
   let rafId = null;
   let autoUpgradeTimer = 0;
+  let timerIntervalId = null;
+  let timerWorker = null;
+
+  function isFocusActive() {
+    return Boolean(state.timer.running && !state.timer.paused && state.timer.mode === 'focus');
+  }
+
+  function isTimerRunning() {
+    return Boolean(state.timer.running);
+  }
 
   // ===== 計算ヘルパー =====
   function getExpRequired(lv) {
@@ -314,8 +337,8 @@ window.Game = (() => {
     const dbl = Math.min(100, (sLv.dbl - 1) * 1.0 + tree.dblBonus);
     const tpl = Math.min(100, (sLv.tpl - 1) * 0.85 + tree.tplBonus);
 
-    // 仕事集中バフ：タイマー稼働中はGOLD+50%・EXP+50%！
-    const focusActive = state.timer.running;
+    // 仕事集中バフ：集中タイマー稼働中（一時停止除く）のみGOLD+50%・EXP+50%！
+    const focusActive = isFocusActive();
     const goldMult = (1 + (ownGoldPct + tree.goldPct + compGoldBonusPct) / 100) *
       (focusActive ? 1.5 + tree.focusGoldPct / 100 : 1.0);
     const expMult = (1 + tree.expPct / 100) * (focusActive ? 1.5 : 1.0);
@@ -1316,41 +1339,111 @@ window.Game = (() => {
     return `rgb(${rr},${rg},${rb})`;
   }
 
-  // ===== 集中タイマー（Date.nowベースで完全正確！） =====
+  // ===== 日次・作業別ログ =====
+  function recordFocusLog(minutes, dungeonName = '') {
+    const m = Math.max(0, Math.round(minutes * 10) / 10);
+    if (m <= 0) return;
+    const td = todayStr();
+    if (state.stats.todayDate !== td) {
+      state.stats.todayDate = td;
+      state.stats.todayMinutes = 0;
+    }
+    state.stats.todayMinutes = Math.round((state.stats.todayMinutes + m) * 10) / 10;
+    state.stats.totalFocusMinutes = Math.round((state.stats.totalFocusMinutes + m) * 10) / 10;
+    if (!isPlainObject(state.stats.dailyLogs)) state.stats.dailyLogs = {};
+    state.stats.dailyLogs[td] = Math.round(((Number(state.stats.dailyLogs[td]) || 0) + m) * 10) / 10;
+    // 古いログを整理（最大120日）
+    const dKeys = Object.keys(state.stats.dailyLogs).sort();
+    while (dKeys.length > 120) {
+      delete state.stats.dailyLogs[dKeys.shift()];
+    }
+    const wName = String(dungeonName || state.dungeon.baseName || '作業').trim().slice(0, 24) || '作業';
+    if (!isPlainObject(state.stats.workLogs)) state.stats.workLogs = {};
+    state.stats.workLogs[wName] = Math.round(((Number(state.stats.workLogs[wName]) || 0) + m) * 10) / 10;
+    state.stats.minutesSinceExport = Math.round(((Number(state.stats.minutesSinceExport) || 0) + m) * 10) / 10;
+  }
+
+  function getRecentDailyLogs(days = 7) {
+    const out = [];
+    const now = new Date();
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const label = `${d.getMonth() + 1}/${d.getDate()}`;
+      out.push({ date: key, label, minutes: Math.round(Number(state.stats.dailyLogs?.[key]) || 0) });
+    }
+    return out;
+  }
+
+  function shouldRemindBackup() {
+    return (Number(state.stats.sessionsSinceExport) || 0) >= 5 ||
+           (Number(state.stats.minutesSinceExport) || 0) >= 120;
+  }
+
+  // ===== 集中タイマー・休憩タイマー（Date.nowベース＋独立タイマーで定刻通知） =====
+  function sendDesktopNotification(title, body, onClickEvent = 'openGachaTab') {
+    if (!state.settings.notifications || !('Notification' in window) || Notification.permission !== 'granted') return;
+    try {
+      const n = new Notification(title, { body });
+      n.onclick = () => {
+        try { window.focus(); } catch (_) {}
+        if (onClickEvent) notifyUI(onClickEvent);
+        n.close();
+      };
+    } catch (_) {}
+  }
+
   function checkTimerCompletion() {
-    if (!state.timer.running) return false;
+    if (!state.timer.running || state.timer.paused) return false;
     if (Date.now() >= state.timer.endAt) {
-      const minutes = Math.max(1, state.timer.durationSec / 60);
-      const reward = D.getKeysForMinutes(minutes);
+      const mode = state.timer.mode || 'focus';
+      const minutes = Math.max(1, Math.round((state.timer.durationSec / 60) * 10) / 10);
       state.timer.running = false;
+      state.timer.paused = false;
+      state.timer.pausedRemainingMs = 0;
       state.timer.endAt = 0;
 
-      // 日付チェック
-      const td = todayStr();
-      if (state.stats.todayDate !== td) {
-        state.stats.todayDate = td;
-        state.stats.todayMinutes = 0;
+      if (mode === 'break') {
+        state.timer.mode = 'focus';
+        FX.timerComplete();
+        showBanner('休憩終了！次の集中へ出発しよう', '#4db8e8', 3.4);
+        sendDesktopNotification(
+          '休憩タイマー終了！',
+          'リフレッシュできましたか？クリックして次の集中を始めましょう。',
+          'focusPrompt'
+        );
+        save();
+        notifyUI('breakComplete', { minutes });
+        return true;
       }
+
+      const reward = D.getKeysForMinutes(minutes);
       state.gachaKeys += reward.keys;
       state.sp += reward.sp;
-      state.dungeon.focusMinutes += minutes;
-      state.stats.totalFocusMinutes += minutes;
-      state.stats.todayMinutes += minutes;
+      state.dungeon.focusMinutes = Math.round((state.dungeon.focusMinutes + minutes) * 10) / 10;
       state.stats.completedSessions++;
+      state.stats.sessionsSinceExport = (Number(state.stats.sessionsSinceExport) || 0) + 1;
+      recordFocusLog(minutes, state.dungeon.baseName);
 
       FX.timerComplete();
       showBanner(`集中完了！ 召喚キー+${reward.keys} SP+${reward.sp}`, '#38b87c', 3.4);
+      sendDesktopNotification(
+        '勇者タイマー完了！',
+        `お疲れさまでした！召喚キー +${reward.keys}本・SP +${reward.sp} を獲得。クリックでガチャへ！`,
+        'openGachaTab'
+      );
 
-      if (state.settings.notifications && 'Notification' in window && Notification.permission === 'granted') {
-        try {
-          new Notification('勇者タイマー完了！', {
-            body: `お疲れさまでした！召喚キー +${reward.keys}本・SP +${reward.sp} を獲得。ガチャが開放されました！`
-          });
-        } catch (_) {}
+      if (state.settings.autoBreak) {
+        startBreakTimer(5, true);
+      } else {
+        save();
       }
-
-      save();
-      notifyUI('timerComplete', { minutes, keys: reward.keys, sp: reward.sp });
+      notifyUI('timerComplete', {
+        minutes,
+        keys: reward.keys,
+        sp: reward.sp,
+        autoBreakStarted: Boolean(state.settings.autoBreak)
+      });
       return true;
     }
     return false;
@@ -1359,6 +1452,9 @@ window.Game = (() => {
   function startTimer(minutes) {
     const m = Math.max(1, Math.min(240, Math.round(Number(minutes) || 25)));
     state.timer.running = true;
+    state.timer.paused = false;
+    state.timer.pausedRemainingMs = 0;
+    state.timer.mode = 'focus';
     state.timer.presetMinutes = m;
     state.timer.durationSec = m * 60;
     state.timer.startedAt = Date.now();
@@ -1368,26 +1464,153 @@ window.Game = (() => {
     notifyUI('timer');
   }
 
-  function cancelTimer() {
-    if (!state.timer.running) return;
-    state.timer.running = false;
-    state.timer.endAt = 0;
+  function startBreakTimer(minutes = 5, silent = false) {
+    const m = Math.max(1, Math.min(60, Math.round(Number(minutes) || 5)));
+    state.timer.running = true;
+    state.timer.paused = false;
+    state.timer.pausedRemainingMs = 0;
+    state.timer.mode = 'break';
+    state.timer.durationSec = m * 60;
+    state.timer.startedAt = Date.now();
+    state.timer.endAt = Date.now() + m * 60 * 1000;
+    if (!silent) FX.timerStart();
     save();
     notifyUI('timer');
   }
 
+  function pauseTimer() {
+    if (!state.timer.running || state.timer.paused) return false;
+    state.timer.paused = true;
+    state.timer.pausedRemainingMs = Math.max(1000, state.timer.endAt - Date.now());
+    state.timer.endAt = 0;
+    FX.click();
+    save();
+    notifyUI('timer');
+    return true;
+  }
+
+  function resumeTimer() {
+    if (!state.timer.running || !state.timer.paused) return false;
+    const rem = Math.max(1000, Number(state.timer.pausedRemainingMs) || 1000);
+    state.timer.paused = false;
+    state.timer.pausedRemainingMs = 0;
+    state.timer.endAt = Date.now() + rem;
+    FX.click();
+    save();
+    notifyUI('timer');
+    return true;
+  }
+
+  function togglePauseTimer() {
+    if (!state.timer.running) return false;
+    return state.timer.paused ? resumeTimer() : pauseTimer();
+  }
+
   function getTimerRemainingSec() {
     if (!state.timer.running) return 0;
+    if (state.timer.paused) return Math.max(0, Math.ceil((Number(state.timer.pausedRemainingMs) || 0) / 1000));
     return Math.max(0, Math.ceil((state.timer.endAt - Date.now()) / 1000));
+  }
+
+  function getTimerElapsedMinutes() {
+    if (!state.timer.running) return 0;
+    const remSec = getTimerRemainingSec();
+    return Math.max(0, (state.timer.durationSec - remSec) / 60);
+  }
+
+  function getCancelPartialReward() {
+    if (!state.timer.running || state.timer.mode !== 'focus') return { minutes: 0, keys: 0, sp: 0 };
+    const elapsedMin = Math.floor(getTimerElapsedMinutes());
+    if (elapsedMin < 1) return { minutes: 0, keys: 0, sp: 0 };
+    const full = D.getKeysForMinutes(elapsedMin);
+    return {
+      minutes: elapsedMin,
+      keys: Math.max(1, Math.floor(full.keys * 0.5)),
+      sp: Math.floor(full.sp * 0.5)
+    };
+  }
+
+  function cancelTimer(grantPartial = false) {
+    if (!state.timer.running) return null;
+    const partial = grantPartial ? getCancelPartialReward() : { minutes: 0, keys: 0, sp: 0 };
+    state.timer.running = false;
+    state.timer.paused = false;
+    state.timer.pausedRemainingMs = 0;
+    state.timer.endAt = 0;
+    state.timer.mode = 'focus';
+    if (partial.minutes > 0) {
+      state.gachaKeys += partial.keys;
+      state.sp += partial.sp;
+      state.dungeon.focusMinutes = Math.round((state.dungeon.focusMinutes + partial.minutes) * 10) / 10;
+      recordFocusLog(partial.minutes, state.dungeon.baseName);
+      showBanner(`中断（端数報酬）：キー+${partial.keys} SP+${partial.sp}`, '#f0b429', 2.4);
+    }
+    save();
+    notifyUI('timer');
+    return partial;
+  }
+
+  // ===== サブタスク（ToDo）管理 =====
+  function addSubtask(rawText) {
+    const text = String(rawText || '').trim().slice(0, 40);
+    if (!text) return null;
+    if (!Array.isArray(state.dungeon.subtasks)) state.dungeon.subtasks = [];
+    if (state.dungeon.subtasks.length >= 10) return null;
+    const task = {
+      id: 'st_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      text,
+      done: false,
+      rewarded: false
+    };
+    state.dungeon.subtasks.push(task);
+    save();
+    notifyUI('subtask');
+    return task;
+  }
+
+  function toggleSubtask(id) {
+    if (!Array.isArray(state.dungeon.subtasks)) return null;
+    const task = state.dungeon.subtasks.find(t => t.id === id);
+    if (!task) return null;
+    task.done = !task.done;
+    let reward = null;
+    if (task.done && !task.rewarded) {
+      task.rewarded = true;
+      const eStat = getEnemyStats(state.dungeon.clearCount, Math.min(9, state.dungeon.wave));
+      const goldBonus = Math.max(20, Math.round(eStat.gold * 2));
+      const expBonus = Math.max(15, Math.round(eStat.exp * 2));
+      state.gold += goldBonus;
+      gainExp(expBonus);
+      spawnCoinBurst(battle.heroX + 20, getGroundY() - 36, goldBonus);
+      spawnParticles(battle.heroX + 18, getGroundY() - 28, '#52e09c', 12, 95);
+      addDamageText(battle.heroX + 18, getGroundY() - 62, `TASK +${D.formatNum(goldBonus)}G`, '#52e09c', true);
+      showBanner(`タスク完了！ +${D.formatNum(goldBonus)}G / EXP+${D.formatNum(expBonus)}`, '#38b87c', 2.2);
+      FX.levelUp();
+      reward = { gold: goldBonus, exp: expBonus };
+    } else {
+      FX.click();
+    }
+    save();
+    notifyUI('subtask', reward);
+    return reward;
+  }
+
+  function deleteSubtask(id) {
+    if (!Array.isArray(state.dungeon.subtasks)) return;
+    state.dungeon.subtasks = state.dungeon.subtasks.filter(t => t.id !== id);
+    FX.click();
+    save();
+    notifyUI('subtask');
   }
 
   // ===== 厳格ガチャ判定＆実行 =====
   function canPullGacha() {
-    return !state.timer.running && state.gachaKeys > 0;
+    const focusRunning = state.timer.running && state.timer.mode === 'focus';
+    return !focusRunning && state.gachaKeys > 0;
   }
 
   function getGachaLockReason() {
-    if (state.timer.running) {
+    if (state.timer.running && state.timer.mode === 'focus') {
       return 'timer_running';
     }
     if (state.gachaKeys <= 0) {
@@ -1582,6 +1805,17 @@ window.Game = (() => {
     notifyUI('inventory');
   }
 
+  function mergeAndEquipAll() {
+    const eqMerges = mergeAll('equip');
+    const cpMerges = mergeAll('comp');
+    equipBestEquip();
+    equipBestSkills();
+    equipBestComp();
+    save();
+    notifyUI('inventory');
+    return { eqMerges, cpMerges, totalMerges: eqMerges + cpMerges };
+  }
+
   function toggleEquipItem(id) {
     const eq = D.EQUIPMENTS.find(x => x.id === id);
     if (!eq || !state.ownedEquip[id]) return;
@@ -1664,7 +1898,8 @@ window.Game = (() => {
       farmingPrev: false,
       failedWave: null,
       focusMinutes: 0,
-      startedAt
+      startedAt,
+      subtasks: []
     };
     const s = calculateStats();
     battle.heroHp = s.maxHp;
@@ -1677,65 +1912,264 @@ window.Game = (() => {
     return awarded;
   }
 
-  // ===== セーブ／ロード／オフライン報酬 =====
+  // ===== セーブ／ロード（厳格な型・数値チェック＋XSSサニタイズ） =====
   function isPlainObject(v) {
     return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
   }
 
+  function safeNum(v, fallback = 0, min = 0, max = 1e15) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  function safeInt(v, fallback = 0, min = 0, max = 1e12) {
+    return Math.floor(safeNum(v, fallback, min, max));
+  }
+
+  function safeStr(v, maxLen = 64, fallback = '') {
+    if (typeof v !== 'string') return fallback;
+    return v.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
+  }
+
+  const VALID_EQUIP_IDS = new Set(D.EQUIPMENTS.map(x => x.id));
+  const VALID_SKILL_IDS = new Set(D.SKILLS.map(x => x.id));
+  const VALID_COMP_IDS = new Set(D.COMPANIONS.map(x => x.id));
+  const VALID_TREE_IDS = new Set(D.SKILL_TREE.map(x => x.id));
+  const VALID_SPRITES = new Set(D.DEMON_LORDS.map(x => x.sprite));
+
+  function sanitizeOwnedMap(raw, validIds, fallbackMap) {
+    const out = {};
+    if (isPlainObject(raw)) {
+      for (const [k, v] of Object.entries(raw)) {
+        if (!validIds.has(k) || !isPlainObject(v)) continue;
+        out[k] = {
+          lv: safeInt(v.lv, 1, 1, 999),
+          copies: safeInt(v.copies, 0, 0, 999999)
+        };
+      }
+    }
+    for (const [k, v] of Object.entries(fallbackMap)) {
+      if (!out[k]) out[k] = { ...v };
+    }
+    return out;
+  }
+
+  function sanitizeSlotList(raw, validIds, ownedMap, len = 4, fallback = []) {
+    const arr = Array.isArray(raw) ? raw.slice(0, len) : [...fallback];
+    const out = [];
+    for (let i = 0; i < len; i++) {
+      const id = arr[i];
+      if (typeof id === 'string' && validIds.has(id) && ownedMap[id] && !out.includes(id)) {
+        out.push(id);
+      } else {
+        out.push(null);
+      }
+    }
+    return out;
+  }
+
+  function sanitizeSubtasks(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const t of raw.slice(0, 10)) {
+      if (!isPlainObject(t)) continue;
+      const text = safeStr(t.text, 40);
+      if (!text) continue;
+      out.push({
+        id: safeStr(t.id, 40) || ('st_' + Date.now() + '_' + out.length),
+        text,
+        done: Boolean(t.done),
+        rewarded: Boolean(t.rewarded)
+      });
+    }
+    return out;
+  }
+
+  function sanitizeDailyLogs(raw) {
+    const out = {};
+    if (!isPlainObject(raw)) return out;
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    const keys = Object.keys(raw).filter(k => dateRe.test(k)).sort().slice(-120);
+    for (const k of keys) {
+      out[k] = Math.round(safeNum(raw[k], 0, 0, 1440) * 10) / 10;
+    }
+    return out;
+  }
+
+  function sanitizeWorkLogs(raw) {
+    const out = {};
+    if (!isPlainObject(raw)) return out;
+    for (const [k, v] of Object.entries(raw).slice(0, 200)) {
+      const name = safeStr(k, 24);
+      if (!name) continue;
+      out[name] = Math.round(safeNum(v, 0, 0, 1e6) * 10) / 10;
+    }
+    return out;
+  }
+
+  function sanitizeTrophies(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const t of raw.slice(0, 100)) {
+      if (!isPlainObject(t)) continue;
+      const tree = {};
+      if (isPlainObject(t.skillTree)) {
+        for (const [nid, nlv] of Object.entries(t.skillTree)) {
+          if (VALID_TREE_IDS.has(nid)) tree[nid] = safeInt(nlv, 0, 0, 20);
+        }
+      }
+      const createdAt = (typeof t.createdAt === 'string' && Number.isFinite(Date.parse(t.createdAt)))
+        ? new Date(Date.parse(t.createdAt)).toISOString()
+        : new Date().toISOString();
+      const updatedAt = (typeof t.updatedAt === 'string' && Number.isFinite(Date.parse(t.updatedAt)))
+        ? new Date(Date.parse(t.updatedAt)).toISOString()
+        : createdAt;
+      out.push({
+        id: safeStr(t.id, 64) || ('tr_' + Date.now() + '_' + out.length),
+        dungeonId: safeStr(t.dungeonId, 64),
+        type: t.type === 'clear' ? 'clear' : 'end',
+        dungeonBaseName: safeStr(t.dungeonBaseName, 24, 'はじまりのダンジョン'),
+        displayName: safeStr(t.displayName, 48, 'はじまりのダンジョン'),
+        clearCount: safeInt(t.clearCount, 0, 0, 9999),
+        reachedLevel: safeInt(t.reachedLevel, 1, 1, 99999),
+        waveReached: safeInt(t.waveReached, 1, 1, 10),
+        demonLordName: safeStr(t.demonLordName, 48, '魔王'),
+        demonLordSprite: VALID_SPRITES.has(t.demonLordSprite) ? t.demonLordSprite : D.DEMON_LORDS[0].sprite,
+        focusMinutes: Math.round(safeNum(t.focusMinutes, 0, 0, 1e6) * 10) / 10,
+        spSpent: safeInt(t.spSpent, 0, 0, 999999),
+        skillTree: tree,
+        createdAt,
+        updatedAt
+      });
+    }
+    return out;
+  }
+
   function applyParsedSave(parsed) {
     const fresh = createInitialState();
-    const mergedDungeon = { ...fresh.dungeon, ...(isPlainObject(parsed.dungeon) ? parsed.dungeon : {}) };
-    if (!mergedDungeon.id && parsed.initialized) {
-      mergedDungeon.id = `dg_${Number(mergedDungeon.startedAt) || 0}`;
+    const rawDg = isPlainObject(parsed.dungeon) ? parsed.dungeon : {};
+    const startedAt = safeInt(rawDg.startedAt, Date.now(), 0, 4e12);
+    const mergedDungeon = {
+      id: safeStr(rawDg.id, 64) || (parsed.initialized ? `dg_${startedAt}` : ''),
+      baseName: safeStr(rawDg.baseName, 24),
+      clearCount: safeInt(rawDg.clearCount, 0, 0, 9999),
+      wave: safeInt(rawDg.wave, 1, 1, 10),
+      killsInWave: safeInt(rawDg.killsInWave, 0, 0, 10),
+      farmingPrev: Boolean(rawDg.farmingPrev),
+      failedWave: rawDg.failedWave == null ? null : safeInt(rawDg.failedWave, 1, 1, 10),
+      focusMinutes: Math.round(safeNum(rawDg.focusMinutes, 0, 0, 1e6) * 10) / 10,
+      startedAt,
+      subtasks: sanitizeSubtasks(rawDg.subtasks)
+    };
+
+    const ownedEquip = sanitizeOwnedMap(parsed.ownedEquip, VALID_EQUIP_IDS, fresh.ownedEquip);
+    const ownedSkills = sanitizeOwnedMap(parsed.ownedSkills, VALID_SKILL_IDS, fresh.ownedSkills);
+    const ownedComp = sanitizeOwnedMap(parsed.ownedComp, VALID_COMP_IDS, fresh.ownedComp);
+
+    const rawEq = isPlainObject(parsed.equippedEquip) ? parsed.equippedEquip : {};
+    const equippedEquip = {
+      weapon: (VALID_EQUIP_IDS.has(rawEq.weapon) && ownedEquip[rawEq.weapon]) ? rawEq.weapon : fresh.equippedEquip.weapon,
+      armor:  (VALID_EQUIP_IDS.has(rawEq.armor)  && ownedEquip[rawEq.armor])  ? rawEq.armor  : fresh.equippedEquip.armor,
+      acc:    (VALID_EQUIP_IDS.has(rawEq.acc)    && ownedEquip[rawEq.acc])    ? rawEq.acc    : null
+    };
+
+    const statusLv = { ...fresh.statusLv };
+    if (isPlainObject(parsed.statusLv)) {
+      for (const u of D.STATUS_UPGRADES) {
+        statusLv[u.id] = safeInt(parsed.statusLv[u.id], 1, 1, u.maxLv);
+      }
     }
+
+    const skillTree = {};
+    if (isPlainObject(parsed.skillTree)) {
+      for (const n of D.SKILL_TREE) {
+        const lv = safeInt(parsed.skillTree[n.id], 0, 0, n.maxLv);
+        if (lv > 0) skillTree[n.id] = lv;
+      }
+    }
+
+    const rawTimer = isPlainObject(parsed.timer) ? parsed.timer : {};
+    const rawStats = isPlainObject(parsed.stats) ? parsed.stats : {};
+    const rawSet = isPlainObject(parsed.settings) ? parsed.settings : {};
+
+    const today = todayStr();
+    const dailyLogs = sanitizeDailyLogs(rawStats.dailyLogs);
+    const todayDate = (typeof rawStats.todayDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawStats.todayDate))
+      ? rawStats.todayDate : today;
+    const todayMinutes = todayDate === today ? Math.round(safeNum(rawStats.todayMinutes, 0, 0, 1440) * 10) / 10 : 0;
+    if (todayMinutes > 0 && !dailyLogs[today]) {
+      dailyLogs[today] = todayMinutes;
+    }
+
+    const lastExportAt = (typeof rawStats.lastExportAt === 'string' && Number.isFinite(Date.parse(rawStats.lastExportAt)))
+      ? new Date(Date.parse(rawStats.lastExportAt)).toISOString()
+      : null;
+
     state = {
-      ...fresh,
-      ...parsed,
-      statusLv: { ...fresh.statusLv, ...(isPlainObject(parsed.statusLv) ? parsed.statusLv : {}) },
-      ownedEquip: isPlainObject(parsed.ownedEquip) ? { ...parsed.ownedEquip } : { ...fresh.ownedEquip },
-      equippedEquip: { ...fresh.equippedEquip, ...(isPlainObject(parsed.equippedEquip) ? parsed.equippedEquip : {}) },
-      ownedSkills: isPlainObject(parsed.ownedSkills) ? { ...parsed.ownedSkills } : { ...fresh.ownedSkills },
-      equippedSkills: Array.isArray(parsed.equippedSkills) ? parsed.equippedSkills.slice(0, 4) : [...fresh.equippedSkills],
-      ownedComp: isPlainObject(parsed.ownedComp) ? { ...parsed.ownedComp } : { ...fresh.ownedComp },
-      equippedComp: Array.isArray(parsed.equippedComp) ? parsed.equippedComp.slice(0, 4) : [...fresh.equippedComp],
-      skillTree: isPlainObject(parsed.skillTree) ? { ...parsed.skillTree } : {},
-      trophies: Array.isArray(parsed.trophies) ? parsed.trophies.filter(isPlainObject) : [],
+      version: 2,
+      initialized: Boolean(parsed.initialized),
+      lastTickAt: safeInt(parsed.lastTickAt, Date.now(), 0, 4e12),
+      gold: safeInt(parsed.gold, 0, 0, 1e15),
+      heroLv: safeInt(parsed.heroLv, 1, 1, 99999),
+      heroExp: safeInt(parsed.heroExp, 0, 0, 1e15),
+      sp: safeInt(parsed.sp, 0, 0, 999999),
+      gachaKeys: safeInt(parsed.gachaKeys, 0, 0, 999999),
+      statusLv,
+      ownedEquip,
+      equippedEquip,
+      ownedSkills,
+      equippedSkills: sanitizeSlotList(parsed.equippedSkills, VALID_SKILL_IDS, ownedSkills, 4, fresh.equippedSkills),
+      ownedComp,
+      equippedComp: sanitizeSlotList(parsed.equippedComp, VALID_COMP_IDS, ownedComp, 4, fresh.equippedComp),
+      skillTree,
+      trophies: sanitizeTrophies(parsed.trophies),
       gacha: {
-        equip: { ...fresh.gacha.equip, ...(isPlainObject(parsed.gacha?.equip) ? parsed.gacha.equip : {}) },
-        skill: { ...fresh.gacha.skill, ...(isPlainObject(parsed.gacha?.skill) ? parsed.gacha.skill : {}) },
-        comp:  { ...fresh.gacha.comp,  ...(isPlainObject(parsed.gacha?.comp)  ? parsed.gacha.comp  : {}) }
+        equip: { lv: safeInt(parsed.gacha?.equip?.lv, 1, 1, 20), exp: safeInt(parsed.gacha?.equip?.exp, 0, 0, 999999) },
+        skill: { lv: safeInt(parsed.gacha?.skill?.lv, 1, 1, 20), exp: safeInt(parsed.gacha?.skill?.exp, 0, 0, 999999) },
+        comp:  { lv: safeInt(parsed.gacha?.comp?.lv,  1, 1, 20), exp: safeInt(parsed.gacha?.comp?.exp,  0, 0, 999999) }
       },
       dungeon: mergedDungeon,
-      timer: { ...fresh.timer, ...(isPlainObject(parsed.timer) ? parsed.timer : {}) },
-      stats: { ...fresh.stats, ...(isPlainObject(parsed.stats) ? parsed.stats : {}) },
-      settings: { ...fresh.settings, ...(isPlainObject(parsed.settings) ? parsed.settings : {}) }
+      timer: {
+        running: Boolean(rawTimer.running),
+        paused: Boolean(rawTimer.paused),
+        pausedRemainingMs: safeInt(rawTimer.pausedRemainingMs, 0, 0, 240 * 60 * 1000),
+        mode: rawTimer.mode === 'break' ? 'break' : 'focus',
+        durationSec: safeInt(rawTimer.durationSec, 25 * 60, 60, 240 * 60),
+        endAt: safeInt(rawTimer.endAt, 0, 0, 4e12),
+        startedAt: safeInt(rawTimer.startedAt, 0, 0, 4e12),
+        presetMinutes: safeInt(rawTimer.presetMinutes, 25, 1, 240)
+      },
+      stats: {
+        totalKills: safeInt(rawStats.totalKills, 0, 0, 1e12),
+        totalBossKills: safeInt(rawStats.totalBossKills, 0, 0, 1e9),
+        totalFocusMinutes: Math.round(safeNum(rawStats.totalFocusMinutes, 0, 0, 1e7) * 10) / 10,
+        completedSessions: safeInt(rawStats.completedSessions, 0, 0, 1e9),
+        todayDate: today,
+        todayMinutes,
+        totalGachaPulls: safeInt(rawStats.totalGachaPulls, 0, 0, 1e9),
+        dailyLogs,
+        workLogs: sanitizeWorkLogs(rawStats.workLogs),
+        lastExportAt,
+        sessionsSinceExport: safeInt(rawStats.sessionsSinceExport, 0, 0, 1e6),
+        minutesSinceExport: Math.round(safeNum(rawStats.minutesSinceExport, 0, 0, 1e6) * 10) / 10
+      },
+      settings: {
+        sound: rawSet.sound !== undefined ? Boolean(rawSet.sound) : true,
+        volume: safeNum(rawSet.volume, 0.25, 0, 1),
+        notifications: Boolean(rawSet.notifications),
+        autoBreak: Boolean(rawSet.autoBreak),
+        autoRetryBoss: rawSet.autoRetryBoss !== undefined ? Boolean(rawSet.autoRetryBoss) : true,
+        autoUpgradeStatus: rawSet.autoUpgradeStatus !== undefined ? Boolean(rawSet.autoUpgradeStatus) : true,
+        autoUpgradeSkill: Boolean(rawSet.autoUpgradeSkill),
+        autoUpgradeTree: Boolean(rawSet.autoUpgradeTree),
+        calmMode: Boolean(rawSet.calmMode),
+        buyMult: (rawSet.buyMult === 1 || rawSet.buyMult === 10 || rawSet.buyMult === 'MAX') ? rawSet.buyMult : 1
+      }
     };
-    while (state.equippedSkills.length < 4) state.equippedSkills.push(null);
-    while (state.equippedComp.length < 4) state.equippedComp.push(null);
+
     FX.setEnabled(state.settings.sound);
     FX.setVolume(state.settings.volume);
-
-    // 日付ロールオーバー
-    const td = todayStr();
-    if (state.stats.todayDate !== td) {
-      state.stats.todayDate = td;
-      state.stats.todayMinutes = 0;
-    }
-
-    // 放置（オフライン）ゴールド＆EXP報酬（最大8時間・キーは絶対に付与しない！）
-    const elapsedSec = Math.floor((Date.now() - (Number(parsed.lastTickAt) || Date.now())) / 1000);
-    if (state.initialized && elapsedSec >= 120) {
-      const capped = Math.min(elapsedSec, 8 * 3600);
-      const safeWave = Math.min(9, Math.max(1, state.dungeon.wave));
-      const eStat = getEnemyStats(state.dungeon.clearCount, safeWave);
-      const stats = calculateStats();
-      const killsEst = Math.max(1, Math.floor(capped / 6));
-      const goldEarn = Math.round(killsEst * eStat.gold * stats.goldMult * 0.6);
-      const expEarn = Math.round(killsEst * eStat.exp * stats.expMult * 0.5);
-      state.gold += goldEarn;
-      gainExp(expEarn);
-      return { elapsedSec: capped, goldEarn, expEarn };
-    }
     return null;
   }
 
@@ -1768,6 +2202,9 @@ window.Game = (() => {
 
   function exportSaveJSON() {
     state.lastTickAt = Date.now();
+    state.stats.lastExportAt = new Date().toISOString();
+    state.stats.sessionsSinceExport = 0;
+    state.stats.minutesSinceExport = 0;
     save();
     return JSON.stringify(state, null, 2);
   }
@@ -1858,27 +2295,28 @@ window.Game = (() => {
     let didSkill = false;
     let didTree = false;
 
-    // 1. 強化タブ（ステータス）をゴールドの安い順に自動強化
-    for (let i = 0; i < 5; i++) {
-      let best = null;
-      let bestCost = Infinity;
-      for (const def of D.STATUS_UPGRADES) {
-        const cur = state.statusLv[def.id] || 1;
-        if (cur >= def.maxLv) continue;
-        const c = getStatusCost(def.id, cur);
-        if (c <= state.gold && c < bestCost) {
-          best = def;
-          bestCost = c;
+    // 1. 強化タブ（ステータス）をゴールドの安い順に自動強化（設定ON時）
+    if (state.settings.autoUpgradeStatus) {
+      for (let i = 0; i < 5; i++) {
+        let best = null;
+        let bestCost = Infinity;
+        for (const def of D.STATUS_UPGRADES) {
+          const cur = state.statusLv[def.id] || 1;
+          if (cur >= def.maxLv) continue;
+          const c = getStatusCost(def.id, cur);
+          if (c <= state.gold && c < bestCost) {
+            best = def;
+            bestCost = c;
+          }
         }
+        if (!best) break;
+        if (buyStatusSilent(best.id)) didStatus = true;
+        else break;
       }
-      if (!best) break;
-      if (buyStatusSilent(best.id)) didStatus = true;
-      else break;
     }
 
-    // 2. スキルタブ（SPがある場合のみ：アクティブスキル＆スキルツリーを自動強化）
-    if (state.sp > 0) {
-      // 装備中スキルを優先してコストの低い順に自動強化
+    // 2. アクティブスキルをSP自動強化（設定ON時のみ）
+    if (state.settings.autoUpgradeSkill && state.sp > 0) {
       const ownedDefs = D.SKILLS.filter(sk => state.ownedSkills[sk.id]);
       ownedDefs.sort((a, b) => {
         const eqA = state.equippedSkills.includes(a.id) ? 0 : 1;
@@ -1898,17 +2336,17 @@ window.Game = (() => {
           break;
         }
       }
+    }
 
-      // まだSPが残っていればスキルツリーも自動習得・強化
-      if (state.sp > 0) {
-        const learnable = D.SKILL_TREE.filter(n => canLearnTreeNode(n.id).ok);
-        if (learnable.length > 0) {
-          learnable.sort((a, b) => a.cost - b.cost || (state.skillTree[a.id] || 0) - (state.skillTree[b.id] || 0));
-          const target = learnable[0];
-          state.sp -= target.cost;
-          state.skillTree[target.id] = (state.skillTree[target.id] || 0) + 1;
-          didTree = true;
-        }
+    // 3. スキルツリーをSP自動習得・強化（設定ON時のみ）
+    if (state.settings.autoUpgradeTree && state.sp > 0) {
+      const learnable = D.SKILL_TREE.filter(n => canLearnTreeNode(n.id).ok);
+      if (learnable.length > 0) {
+        learnable.sort((a, b) => a.cost - b.cost || (state.skillTree[a.id] || 0) - (state.skillTree[b.id] || 0));
+        const target = learnable[0];
+        state.sp -= target.cost;
+        state.skillTree[target.id] = (state.skillTree[target.id] || 0) + 1;
+        didTree = true;
       }
     }
 
@@ -1938,21 +2376,41 @@ window.Game = (() => {
     const dt = Math.min(0.08, Math.max(0.001, rawDt));
 
     checkTimerCompletion();
-    if (state.initialized) {
+    if (state.initialized && isFocusActive()) {
       updateBattle(dt);
-      if (state.timer.running) {
-        autoUpgradeTimer += dt;
-        if (autoUpgradeTimer >= 0.75) {
-          autoUpgradeTimer = 0;
-          runAutoUpgrades();
-        }
-      } else {
+      autoUpgradeTimer += dt;
+      if (autoUpgradeTimer >= 0.75) {
         autoUpgradeTimer = 0;
+        runAutoUpgrades();
       }
     } else {
-      battle.heroWalking = true;
-      battle.scrollX += (state.settings.calmMode ? 12 : 24) * dt;
-      battle.runCycle += dt * 4.2;
+      autoUpgradeTimer = 0;
+      // 非集中時は戦闘停止（背景と勇者モーションだけ穏やかに表示）
+      battle.heroWalking = false;
+      battle.scrollX += (state.settings.calmMode ? 0 : 10) * dt;
+      battle.runCycle += dt * 2.2;
+      if (battle.shakeTime > 0) battle.shakeTime = Math.max(0, battle.shakeTime - dt);
+      if (battle.bannerTimer > 0) battle.bannerTimer = Math.max(0, battle.bannerTimer - dt);
+      for (let i = battle.texts.length - 1; i >= 0; i--) {
+        const t = battle.texts[i];
+        t.y += t.vy * dt;
+        t.vy *= 0.92;
+        t.life -= dt;
+        if (t.life <= 0) battle.texts.splice(i, 1);
+      }
+      for (let i = battle.particles.length - 1; i >= 0; i--) {
+        const pt = battle.particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vy += 200 * dt;
+        pt.life -= dt;
+        if (pt.life <= 0) battle.particles.splice(i, 1);
+      }
+      for (let i = battle.coins.length - 1; i >= 0; i--) {
+        const c = battle.coins[i];
+        c.life -= dt;
+        if (c.life <= 0) battle.coins.splice(i, 1);
+      }
     }
     render();
 
@@ -1981,8 +2439,31 @@ window.Game = (() => {
     lastFrame = performance.now();
     if (!rafId) rafId = requestAnimationFrame(loop);
 
+    // バックグラウンドタブでも定刻に通知・SEが鳴るように独立タイマーを起動
+    if (!timerIntervalId) {
+      timerIntervalId = setInterval(() => {
+        checkTimerCompletion();
+        if (state.timer.running) notifyUI('tick');
+      }, 1000);
+    }
+    if (!timerWorker && typeof Worker !== 'undefined' && typeof Blob !== 'undefined') {
+      try {
+        const workerCode = 'setInterval(function(){ postMessage("t"); }, 1000);';
+        const blob = new Blob([workerCode], { type: 'application/javascript' });
+        const url = URL.createObjectURL(blob);
+        timerWorker = new Worker(url);
+        timerWorker.onmessage = () => {
+          checkTimerCompletion();
+          if (state.timer.running) notifyUI('tick');
+        };
+      } catch (_) {}
+    }
+
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) checkTimerCompletion();
+      if (!document.hidden) {
+        checkTimerCompletion();
+        notifyUI('tick');
+      }
     });
     window.addEventListener('beforeunload', () => save());
     setInterval(() => save(), 15000);
@@ -2018,9 +2499,22 @@ window.Game = (() => {
     toggleEquipComp,
     canLearnTreeNode,
     learnTreeNode,
+    isFocusActive,
+    isTimerRunning,
     startTimer,
+    startBreakTimer,
+    pauseTimer,
+    resumeTimer,
+    togglePauseTimer,
     cancelTimer,
     getTimerRemainingSec,
+    getCancelPartialReward,
+    addSubtask,
+    toggleSubtask,
+    deleteSubtask,
+    getRecentDailyLogs,
+    shouldRemindBackup,
+    mergeAndEquipAll,
     canPullGacha,
     getGachaLockReason,
     pullGacha,

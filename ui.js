@@ -15,6 +15,9 @@
   let holdTimer = null;
   let holdInterval = null;
   let dirtyTab = true;
+  let backupDismissed = false;
+  let pipWindow = null;
+  const BASE_TITLE = 'ワーク勇者クエスト - 仕事が捗るドット絵放置RPG';
 
   const $ = (id) => document.getElementById(id);
 
@@ -28,11 +31,153 @@
   }
 
   function escapeHtml(str) {
-    return String(str)
+    return String(str ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function updateDocumentTitle(st) {
+    if (!st.timer.running) {
+      document.title = BASE_TITLE;
+      return;
+    }
+    const rem = fmtTime(G.getTimerRemainingSec());
+    const prefix = st.timer.paused ? '⏸ ' : (st.timer.mode === 'break' ? '☕ ' : '');
+    document.title = `${prefix}${rem} | ワーク勇者クエスト`;
+  }
+
+  function updatePipWindow(st) {
+    if (!pipWindow || pipWindow.closed) {
+      pipWindow = null;
+      return;
+    }
+    const doc = pipWindow.document;
+    const tEl = doc.getElementById('pipTime');
+    const mEl = doc.getElementById('pipMode');
+    const nEl = doc.getElementById('pipTask');
+    const fEl = doc.getElementById('pipFill');
+    const pBtn = doc.getElementById('pipPause');
+    if (!tEl) return;
+    const isBreak = st.timer.mode === 'break';
+    const running = st.timer.running;
+    const rem = running ? G.getTimerRemainingSec() : (Number($('customMinInput').value) || 25) * 60;
+    const pct = running ? Math.min(100, ((st.timer.durationSec - rem) / Math.max(1, st.timer.durationSec)) * 100) : 0;
+    tEl.textContent = fmtTime(rem);
+    mEl.textContent = !running ? '待機中' : (st.timer.paused ? '一時停止中' : (isBreak ? '☕ 休憩中' : '集中中'));
+    nEl.textContent = st.dungeon.baseName || 'ワーク勇者クエスト';
+    fEl.style.width = `${pct}%`;
+    fEl.style.background = isBreak ? '#4db8e8' : '#38b87c';
+    pBtn.textContent = !running ? '集中開始' : (st.timer.paused ? '再開' : '一時停止');
+  }
+
+  function renderSubtasks() {
+    const st = G.getState();
+    const list = $('subtaskList');
+    const countEl = $('subtaskCount');
+    if (!list || !countEl) return;
+    const tasks = Array.isArray(st.dungeon.subtasks) ? st.dungeon.subtasks : [];
+    const doneCount = tasks.filter(t => t.done).length;
+    countEl.textContent = `${doneCount} / ${tasks.length}`;
+    if (tasks.length === 0) {
+      list.innerHTML = '<div class="subtask-empty">作業を3〜5個に分けて追加すると、完了ごとにボーナスが入ります</div>';
+      return;
+    }
+    list.innerHTML = tasks.map(t => `
+      <div class="subtask-item ${t.done ? 'done' : ''}">
+        <label class="subtask-label">
+          <input type="checkbox" data-subtask-toggle="${escapeHtml(t.id)}" ${t.done ? 'checked' : ''}>
+          <span>${escapeHtml(t.text)}</span>
+        </label>
+        ${t.rewarded ? '<span class="subtask-bonus">報酬済</span>' : ''}
+        <button type="button" class="subtask-del" data-subtask-del="${escapeHtml(t.id)}" aria-label="削除">×</button>
+      </div>
+    `).join('');
+
+    list.querySelectorAll('[data-subtask-toggle]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        FX.unlock();
+        const rw = G.toggleSubtask(cb.dataset.subtaskToggle);
+        if (rw) {
+          showToast(`サブタスク完了！ +${D.formatNum(rw.gold)}G / EXP+${D.formatNum(rw.exp)}`, 'ok');
+        }
+        renderSubtasks();
+        updateHUD();
+      });
+    });
+    list.querySelectorAll('[data-subtask-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        G.deleteSubtask(btn.dataset.subtaskDel);
+        renderSubtasks();
+      });
+    });
+  }
+
+  function showCompleteBanner(kind, payload = {}) {
+    const banner = $('completeBanner');
+    const textEl = $('completeBannerText');
+    const actionsEl = $('completeBannerActions');
+    if (!banner || !textEl || !actionsEl) return;
+
+    banner.classList.remove('hidden', 'break-done');
+    actionsEl.innerHTML = '';
+
+    if (kind === 'break') {
+      banner.classList.add('break-done');
+      textEl.textContent = '☕ 休憩終了！リフレッシュできたら次の集中を始めましょう。';
+      const btnStart = document.createElement('button');
+      btnStart.type = 'button';
+      btnStart.className = 'btn btn-emerald btn-xs';
+      btnStart.textContent = '次の集中スタート';
+      btnStart.addEventListener('click', () => {
+        FX.unlock();
+        const v = Math.max(1, Math.min(240, Number($('customMinInput').value) || selectedPresetMin));
+        G.startTimer(v);
+        banner.classList.add('hidden');
+        updateHUD();
+        renderTab();
+      });
+      actionsEl.appendChild(btnStart);
+      return;
+    }
+
+    const extra = payload.autoBreakStarted ? '（自動で5分休憩を開始しました）' : '';
+    textEl.textContent = `🎉 集中完了！召喚キー +${payload.keys || 0} / SP +${payload.sp || 0} ${extra}`;
+
+    const btnGacha = document.createElement('button');
+    btnGacha.type = 'button';
+    btnGacha.className = 'btn btn-gold btn-xs';
+    btnGacha.textContent = 'ガチャを引く';
+    btnGacha.addEventListener('click', () => {
+      switchTab('gacha');
+      banner.classList.add('hidden');
+    });
+    actionsEl.appendChild(btnGacha);
+
+    if (!payload.autoBreakStarted) {
+      [5, 15].forEach(min => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-sky btn-xs';
+        b.textContent = `☕ ${min}分休憩`;
+        b.addEventListener('click', () => {
+          FX.unlock();
+          G.startBreakTimer(min);
+          banner.classList.add('hidden');
+          showToast(`${min}分の休憩タイマーを開始しました`, 'ok');
+          updateHUD();
+        });
+        actionsEl.appendChild(b);
+      });
+    }
+  }
+
+  function switchTab(tabName) {
+    activeTab = tabName;
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+    renderTab();
   }
 
   function showToast(msg, kind = '') {
@@ -199,30 +344,82 @@
       gDot.style.display = 'block';
     }
 
+    // 戦闘停止オーバーレイ（集中タイマー稼働中のみ戦闘進行）
+    const pOv = $('battlePausedOverlay');
+    const pTx = $('battlePausedText');
+    if (st.initialized && !G.isFocusActive()) {
+      pOv.style.display = 'flex';
+      if (st.timer.running && st.timer.paused) {
+        pTx.textContent = '⏸ 一時停止中（再開すると戦闘が進みます）';
+      } else if (st.timer.running && st.timer.mode === 'break') {
+        pTx.textContent = '☕ 休憩中（ガチャや編成を整えよう）';
+      } else {
+        pTx.textContent = '集中タイマーを開始すると戦闘が進みます';
+      }
+    } else {
+      pOv.style.display = 'none';
+    }
+
+    // 集中ミニマル表示用の作業名
+    const calmLabel = $('calmTaskLabel');
+    if (calmLabel) calmLabel.textContent = st.dungeon.baseName || '作業未設定';
+
     // タイマーカード
     const card = $('timerCard');
+    const isBreak = st.timer.mode === 'break';
+    $('timerTitleText').textContent = st.timer.running && isBreak ? '☕ 休憩タイマー' : '仕事集中タイマー';
     $('timerStreak').textContent = `今日 ${Math.round(st.stats.todayMinutes)}分 / 累計 ${st.stats.completedSessions}回`;
     if (st.timer.running) {
       card.classList.add('running');
+      card.classList.toggle('break-mode', isBreak);
+      card.classList.toggle('paused', Boolean(st.timer.paused));
       $('timerIdleBox').style.display = 'none';
       $('timerRunningBox').style.display = 'flex';
       const rem = G.getTimerRemainingSec();
       $('timerClock').textContent = fmtTime(rem);
       const pct = Math.min(100, ((st.timer.durationSec - rem) / Math.max(1, st.timer.durationSec)) * 100);
-      $('timerProgress').style.width = `${pct}%`;
-      const tree = G.getTreeTotals();
-      const gPct = 50 + tree.focusGoldPct;
-      $('timerBuffNote').textContent = `集中バフ発動中：GOLD+${gPct}%・EXP+50%・強化＆スキル自動強化中 ／ 終了後にガチャ開放！`;
+      const prog = $('timerProgress');
+      prog.style.width = `${pct}%`;
+      prog.className = 'bar-fill ' + (isBreak ? 'break-bar' : 'timer');
+      $('btnTimerPause').textContent = st.timer.paused ? '再開' : '一時停止';
+      if (st.timer.paused) {
+        $('timerBuffNote').textContent = '一時停止中：戦闘とカウントダウンを止めています。';
+      } else if (isBreak) {
+        $('timerBuffNote').textContent = '休憩中：ガチャや編成チェックができます。終了後に次の集中をお知らせします。';
+      } else {
+        const tree = G.getTreeTotals();
+        const gPct = 50 + tree.focusGoldPct;
+        const autoParts = [];
+        if (st.settings.autoUpgradeStatus) autoParts.push('強化');
+        if (st.settings.autoUpgradeSkill) autoParts.push('スキル');
+        if (st.settings.autoUpgradeTree) autoParts.push('ツリー');
+        const autoTxt = autoParts.length > 0 ? `自動強化: ${autoParts.join('・')}` : '自動強化: OFF';
+        $('timerBuffNote').textContent = `集中中：戦闘進行・GOLD+${gPct}%・EXP+50%・${autoTxt}`;
+      }
     } else {
-      card.classList.remove('running');
+      card.classList.remove('running', 'break-mode', 'paused');
       $('timerIdleBox').style.display = 'block';
       $('timerRunningBox').style.display = 'none';
     }
 
-    // ボタンラベル更新
+    // バックアップリマインド
+    const br = $('backupReminder');
+    if (br) {
+      if (st.initialized && !backupDismissed && G.shouldRemindBackup()) {
+        br.classList.remove('hidden');
+        $('backupReminderText').textContent = `未保存の集中が ${st.stats.sessionsSinceExport}回 / ${Math.round(st.stats.minutesSinceExport)}分 たまっています。JSON保存をおすすめします。`;
+      } else {
+        br.classList.add('hidden');
+      }
+    }
+
+    // ボタンラベル更新 & タブタイトル & PiP同期
     document.body.classList.toggle('calm-mode', !!st.settings.calmMode);
     $('btnCalm').classList.toggle('active', !!st.settings.calmMode);
+    $('btnCalm').textContent = st.settings.calmMode ? '通常表示' : '集中表示';
     $('btnSound').textContent = st.settings.sound ? 'SE: ON' : 'SE: OFF';
+    updateDocumentTitle(st);
+    updatePipWindow(st);
   }
 
   // ===== タブ描画ルーター =====
@@ -240,9 +437,14 @@
   // 1. 強化（ステータス）タブ
   function renderStatusTab(body) {
     const st = G.getState();
-    const autoNoteHtml = st.timer.running
-      ? `<div class="summary-strip" style="border-color:var(--emerald);color:var(--emerald);margin-bottom:6px;"><span>集中タイマー稼働中：ゴールドが貯まると自動で強化されます</span></div>`
-      : '';
+    const autoNoteHtml = `
+      <div class="auto-toggle-strip">
+        <span>集中中の自動強化:</span>
+        <button type="button" class="btn btn-xs ${st.settings.autoUpgradeStatus ? 'btn-emerald' : 'btn-dark'}" id="btnQuickAutoStatus">
+          ステータス ${st.settings.autoUpgradeStatus ? 'ON' : 'OFF'}
+        </button>
+      </div>
+    `;
     const stats = G.calculateStats();
     const mult = st.settings.buyMult;
 
@@ -312,6 +514,14 @@
     `;
     body.innerHTML = html;
 
+    const qas = $('btnQuickAutoStatus');
+    if (qas) qas.addEventListener('click', () => {
+      st.settings.autoUpgradeStatus = !st.settings.autoUpgradeStatus;
+      FX.click();
+      G.save();
+      renderStatusTab(body);
+    });
+
     body.querySelectorAll('[data-buymult]').forEach(btn => {
       btn.addEventListener('click', () => {
         FX.click();
@@ -369,7 +579,15 @@
   function renderSkillTab(body) {
     const st = G.getState();
     const header = `
-      ${st.timer.running ? `<div class="summary-strip" style="border-color:var(--emerald);color:var(--emerald);margin-bottom:6px;"><span>集中タイマー稼働中：SPが貯まるとスキル＆ツリーを自動強化します</span></div>` : ''}
+      <div class="auto-toggle-strip">
+        <span>集中中のSP自動消費:</span>
+        <button type="button" class="btn btn-xs ${st.settings.autoUpgradeSkill ? 'btn-emerald' : 'btn-dark'}" id="btnQuickAutoSkill">
+          スキル ${st.settings.autoUpgradeSkill ? 'ON' : 'OFF'}
+        </button>
+        <button type="button" class="btn btn-xs ${st.settings.autoUpgradeTree ? 'btn-emerald' : 'btn-dark'}" id="btnQuickAutoTree">
+          ツリー ${st.settings.autoUpgradeTree ? 'ON' : 'OFF'}
+        </button>
+      </div>
       <div class="subtab-row">
         <button type="button" class="subtab-btn ${skillSubTab === 'active' ? 'active' : ''}" data-sub="active">アクティブスキル</button>
         <button type="button" class="subtab-btn ${skillSubTab === 'tree' ? 'active' : ''}" data-sub="tree">
@@ -455,6 +673,22 @@
   }
 
   function bindSkillSubTabs(body) {
+    const qsk = $('btnQuickAutoSkill');
+    if (qsk) qsk.addEventListener('click', () => {
+      const st = G.getState();
+      st.settings.autoUpgradeSkill = !st.settings.autoUpgradeSkill;
+      FX.click();
+      G.save();
+      renderSkillTab(body);
+    });
+    const qtr = $('btnQuickAutoTree');
+    if (qtr) qtr.addEventListener('click', () => {
+      const st = G.getState();
+      st.settings.autoUpgradeTree = !st.settings.autoUpgradeTree;
+      FX.click();
+      G.save();
+      renderSkillTab(body);
+    });
     body.querySelectorAll('[data-sub]').forEach(btn => {
       btn.addEventListener('click', () => {
         FX.click();
@@ -845,7 +1079,7 @@
           ${x.isNew ? '<span class="new-badge">NEW</span>' : ''}
           <img class="px" src="${S.getDataURL(x.item.sprite, 3)}" alt="">
           <span class="item-rarity" style="color:${r.color};">${r.name}</span>
-          <div class="item-name" style="width:100%;font-size:10px;">${x.item.name}</div>
+          <div class="item-name" style="width:100%;font-size:10px;">${escapeHtml(x.item.name)}</div>
         </div>
       `;
     }).join('');
@@ -891,6 +1125,32 @@
         </div>
       </div>
       <div class="section-bar">
+        <div class="section-title">集中ログ（直近7日間）</div>
+        <span style="font-size:11px;color:var(--muted);">累計 ${Math.round(st.stats.totalFocusMinutes)}分</span>
+      </div>
+      ${(() => {
+        const days = G.getRecentDailyLogs(7);
+        const maxM = Math.max(25, ...days.map(d => d.minutes));
+        const bars = days.map(d => {
+          const h = Math.round((d.minutes / maxM) * 100);
+          return `
+            <div class="log-bar-col" title="${escapeHtml(d.date)}: ${d.minutes}分">
+              <div class="log-bar-val">${d.minutes > 0 ? d.minutes : ''}</div>
+              <div class="log-bar-track"><div class="log-bar-fill" style="height:${h}%;"></div></div>
+              <div class="log-bar-lbl">${escapeHtml(d.label)}</div>
+            </div>`;
+        }).join('');
+        const workEntries = Object.entries(st.stats.workLogs || {}).sort((a, b) => b[1] - a[1]).slice(0, 6);
+        const workHtml = workEntries.length === 0
+          ? '<div class="item-sub">集中完了すると作業名ごとの累計時間が記録されます。</div>'
+          : `<div class="work-log-list">${workEntries.map(([name, min]) => `
+              <div class="work-log-row">
+                <span>${escapeHtml(name)}</span>
+                <b>${Math.round(min)}分</b>
+              </div>`).join('')}</div>`;
+        return `<div class="log-card"><div class="log-chart">${bars}</div>${workHtml}</div>`;
+      })()}
+      <div class="section-bar" style="margin-top:10px;">
         <div class="section-title">トロフィーコレクション（${st.trophies.length}）</div>
       </div>
       ${trophiesHtml}
@@ -1421,8 +1681,22 @@
     const np = ('Notification' in window) ? Notification.permission : 'denied';
     $('setNotifBtn').textContent = (st.settings.notifications && np === 'granted') ? 'ON' : (np === 'denied' ? 'ブラウザ許可不可' : '有効化');
     $('setNotifBtn').className = 'btn btn-sm ' + (st.settings.notifications && np === 'granted' ? 'btn-emerald' : 'btn-dark');
+    $('setAutoBreakBtn').textContent = st.settings.autoBreak ? 'ON' : 'OFF';
+    $('setAutoBreakBtn').className = 'btn btn-sm ' + (st.settings.autoBreak ? 'btn-emerald' : 'btn-dark');
     $('setAutoRetryBtn').textContent = st.settings.autoRetryBoss ? 'ON' : 'OFF';
     $('setAutoRetryBtn').className = 'btn btn-sm ' + (st.settings.autoRetryBoss ? 'btn-emerald' : 'btn-dark');
+    $('setAutoStatusBtn').textContent = st.settings.autoUpgradeStatus ? 'ON' : 'OFF';
+    $('setAutoStatusBtn').className = 'btn btn-sm ' + (st.settings.autoUpgradeStatus ? 'btn-emerald' : 'btn-dark');
+    $('setAutoSkillBtn').textContent = st.settings.autoUpgradeSkill ? 'ON' : 'OFF';
+    $('setAutoSkillBtn').className = 'btn btn-sm ' + (st.settings.autoUpgradeSkill ? 'btn-emerald' : 'btn-dark');
+    $('setAutoTreeBtn').textContent = st.settings.autoUpgradeTree ? 'ON' : 'OFF';
+    $('setAutoTreeBtn').className = 'btn btn-sm ' + (st.settings.autoUpgradeTree ? 'btn-emerald' : 'btn-dark');
+    const expEl = $('lastExportInfo');
+    if (expEl) {
+      expEl.textContent = st.stats.lastExportAt
+        ? `最終JSONエクスポート：${new Date(st.stats.lastExportAt).toLocaleString('ja-JP')}`
+        : '最終JSONエクスポート：未保存';
+    }
   }
 
   // ===== 初期化 =====
@@ -1454,10 +1728,22 @@
         }
         if (ev === 'timerComplete' && payload) {
           showToast(`集中完了！召喚キー +${payload.keys} / SP +${payload.sp} ガチャ開放！`, 'ok');
-          if (activeTab !== 'gacha') {
-            activeTab = 'gacha';
-            document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === 'gacha'));
-          }
+          showCompleteBanner('focus', payload);
+        }
+        if (ev === 'breakComplete') {
+          showToast('休憩終了！次の集中を始めましょう', 'ok');
+          showCompleteBanner('break');
+        }
+        if (ev === 'openGachaTab') {
+          switchTab('gacha');
+          return;
+        }
+        if (ev === 'focusPrompt') {
+          $('timerCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        if (ev === 'subtask' || ev === 'dungeon' || ev === 'full') {
+          renderSubtasks();
         }
         if (ev === 'defeat' && payload) {
           showToast(`敗北… W${payload.prevWave}を倒し続けて強化しよう！`, 'err');
@@ -1539,6 +1825,70 @@
         document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
         renderTab();
       });
+    });
+
+    // 完了バナー・バックアップリマインド
+    $('btnCloseCompleteBanner').addEventListener('click', () => $('completeBanner').classList.add('hidden'));
+    $('btnQuickExport').addEventListener('click', () => {
+      FX.unlock();
+      FX.click();
+      try {
+        const filename = downloadSaveFile();
+        backupDismissed = false;
+        showToast(`セーブファイル「${filename}」を出力しました`, 'ok');
+        updateHUD();
+        syncSettingsUI();
+      } catch (_) {
+        showToast('セーブファイルの出力に失敗しました', 'err');
+      }
+    });
+    $('btnDismissBackup').addEventListener('click', () => {
+      backupDismissed = true;
+      updateHUD();
+    });
+
+    // Document Picture-in-Picture 小窓タイマー
+    $('btnPip').addEventListener('click', async () => {
+      FX.unlock();
+      FX.click();
+      if (pipWindow && !pipWindow.closed) {
+        pipWindow.close();
+        pipWindow = null;
+        return;
+      }
+      if (!('documentPictureInPicture' in window)) {
+        showToast('このブラウザは最前面小窓（Document PiP）に未対応です', 'err');
+        return;
+      }
+      try {
+        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 260, height: 145 });
+        const d = pipWindow.document;
+        d.body.style.cssText = 'margin:0;padding:12px;background:#14181f;color:#eef1f5;font-family:sans-serif;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;';
+        d.body.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#98a2b3;">
+            <span id="pipMode">集中中</span>
+            <span id="pipTask" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">---</span>
+          </div>
+          <div id="pipTime" style="font-size:32px;font-weight:700;color:#8cf5c3;text-align:center;font-variant-numeric:tabular-nums;">25:00</div>
+          <div style="width:100%;height:6px;background:#252b38;border-radius:3px;overflow:hidden;">
+            <div id="pipFill" style="height:100%;width:0%;background:#38b87c;"></div>
+          </div>
+          <button id="pipPause" type="button" style="border:none;border-radius:4px;padding:6px;background:#f0b429;color:#1c1404;font-weight:700;cursor:pointer;">一時停止</button>
+        `;
+        d.getElementById('pipPause').addEventListener('click', () => {
+          const st = G.getState();
+          if (st.timer.running) G.togglePauseTimer();
+          else {
+            const v = Math.max(1, Math.min(240, Number($('customMinInput').value) || selectedPresetMin));
+            G.startTimer(v);
+          }
+          updateHUD();
+        });
+        pipWindow.addEventListener('pagehide', () => { pipWindow = null; });
+        updatePipWindow(G.getState());
+      } catch (_) {
+        showToast('小窓を開けませんでした', 'err');
+      }
     });
 
     // ヘッダー操作
@@ -1667,12 +2017,96 @@
       updateHUD();
       if (activeTab === 'gacha') renderGachaTab($('tabBody'));
     });
+    $('btnTimerPause').addEventListener('click', () => {
+      FX.unlock();
+      if (G.togglePauseTimer()) {
+        showToast(G.getState().timer.paused ? 'タイマーを一時停止しました' : 'タイマーを再開しました');
+        updateHUD();
+      }
+    });
+    $('btnBreak5').addEventListener('click', () => {
+      FX.unlock();
+      G.startBreakTimer(5);
+      showToast('5分の休憩タイマーを開始しました', 'ok');
+      updateHUD();
+      if (activeTab === 'gacha') renderGachaTab($('tabBody'));
+    });
+    $('btnBreak15').addEventListener('click', () => {
+      FX.unlock();
+      G.startBreakTimer(15);
+      showToast('15分の休憩タイマーを開始しました', 'ok');
+      updateHUD();
+      if (activeTab === 'gacha') renderGachaTab($('tabBody'));
+    });
     $('btnTimerCancel').addEventListener('click', () => {
-      if (confirm('集中タイマーを中断しますか？（中断すると召喚キーは付与されません）')) {
-        G.cancelTimer();
-        showToast('タイマーを中断しました');
+      const st = G.getState();
+      if (st.timer.mode === 'break') {
+        if (confirm('休憩タイマーを終了しますか？')) {
+          G.cancelTimer(false);
+          updateHUD();
+        }
+        return;
+      }
+      const partial = G.getCancelPartialReward();
+      if (partial.minutes >= 1) {
+        if (confirm(`集中タイマーを中断しますか？\n経過 ${partial.minutes}分 の端数報酬（召喚キー +${partial.keys} / SP +${partial.sp}）を受け取って終了します。`)) {
+          G.cancelTimer(true);
+          showToast(`中断しました（端数報酬：キー +${partial.keys} / SP +${partial.sp}）`, 'ok');
+          updateHUD();
+          if (activeTab === 'gacha') renderGachaTab($('tabBody'));
+        }
+      } else {
+        if (confirm('集中タイマーを中断しますか？（1分未満のため報酬はありません）')) {
+          G.cancelTimer(false);
+          showToast('タイマーを中断しました');
+          updateHUD();
+          if (activeTab === 'gacha') renderGachaTab($('tabBody'));
+        }
+      }
+    });
+
+    // サブタスク追加
+    $('subtaskForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      FX.unlock();
+      const input = $('subtaskInput');
+      const task = G.addSubtask(input.value);
+      if (task) {
+        input.value = '';
+        FX.click();
+        renderSubtasks();
+      } else if ((G.getState().dungeon.subtasks || []).length >= 10) {
+        showToast('サブタスクは最大10個までです', 'err');
+      }
+    });
+
+    // キーボードショートカット（Space: 開始/一時停止, 1〜6: タブ切替）
+    document.addEventListener('keydown', (e) => {
+      if (tutActive) return;
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const anyModalOpen = ['startModal', 'dungeonModal', 'gachaModal', 'trophyModal', 'settingsModal']
+        .some(id => !$(id).classList.contains('hidden'));
+      if (anyModalOpen) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        FX.unlock();
+        if (G.getState().timer.running) {
+          G.togglePauseTimer();
+          showToast(G.getState().timer.paused ? 'タイマーを一時停止しました' : 'タイマーを再開しました');
+        } else {
+          const v = Math.max(1, Math.min(240, Number($('customMinInput').value) || selectedPresetMin));
+          G.startTimer(v);
+          showToast(`${v}分の集中タイマー開始！`, 'ok');
+        }
         updateHUD();
         if (activeTab === 'gacha') renderGachaTab($('tabBody'));
+      } else if (['1', '2', '3', '4', '5', '6'].includes(e.key)) {
+        const tabs = ['status', 'skill', 'equip', 'comp', 'gacha', 'trophy'];
+        FX.unlock();
+        FX.click();
+        switchTab(tabs[Number(e.key) - 1]);
       }
     });
 
@@ -1702,6 +2136,16 @@
     // ガチャ結果・トロフィー詳細モーダル
     $('btnGachaClose').addEventListener('click', () => $('gachaModal').classList.add('hidden'));
     $('btnGachaOk').addEventListener('click', () => $('gachaModal').classList.add('hidden'));
+    $('btnGachaMergeEquip').addEventListener('click', () => {
+      FX.unlock();
+      const res = G.mergeAndEquipAll();
+      $('gachaModal').classList.add('hidden');
+      showToast(res.totalMerges > 0
+        ? `一括合成 ${res.totalMerges}回＆最強編成に更新しました！`
+        : '最強編成に更新しました！', 'ok');
+      updateHUD();
+      renderTab();
+    });
     $('btnTrophyClose').addEventListener('click', () => $('trophyModal').classList.add('hidden'));
 
     // 設定モーダル内コントロール
@@ -1735,18 +2179,48 @@
       G.save();
       syncSettingsUI();
     });
+    $('setAutoBreakBtn').addEventListener('click', () => {
+      const st = G.getState();
+      st.settings.autoBreak = !st.settings.autoBreak;
+      G.save();
+      syncSettingsUI();
+    });
     $('setAutoRetryBtn').addEventListener('click', () => {
       const st = G.getState();
       st.settings.autoRetryBoss = !st.settings.autoRetryBoss;
       G.save();
       syncSettingsUI();
     });
+    $('setAutoStatusBtn').addEventListener('click', () => {
+      const st = G.getState();
+      st.settings.autoUpgradeStatus = !st.settings.autoUpgradeStatus;
+      G.save();
+      syncSettingsUI();
+      if (activeTab === 'status') renderTab();
+    });
+    $('setAutoSkillBtn').addEventListener('click', () => {
+      const st = G.getState();
+      st.settings.autoUpgradeSkill = !st.settings.autoUpgradeSkill;
+      G.save();
+      syncSettingsUI();
+      if (activeTab === 'skill') renderTab();
+    });
+    $('setAutoTreeBtn').addEventListener('click', () => {
+      const st = G.getState();
+      st.settings.autoUpgradeTree = !st.settings.autoUpgradeTree;
+      G.save();
+      syncSettingsUI();
+      if (activeTab === 'skill') renderTab();
+    });
     $('btnExportSave').addEventListener('click', () => {
       FX.unlock();
       FX.click();
       try {
         const filename = downloadSaveFile();
+        backupDismissed = false;
         $('settingsSaveStatus').textContent = `保存済: ${filename}`;
+        syncSettingsUI();
+        updateHUD();
         showToast(`セーブファイル「${filename}」を出力しました`, 'ok');
       } catch (_) {
         showToast('セーブファイルの出力に失敗しました', 'err');
@@ -1788,6 +2262,7 @@
     });
 
     // 初回描画
+    renderSubtasks();
     updateHUD();
     renderTab();
     if (dirtyTab) renderTab();

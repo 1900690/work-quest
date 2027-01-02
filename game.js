@@ -3,7 +3,30 @@
 // ============================================================
 window.Game = (() => {
   const SAVE_KEY = 'work_hero_rpg_save_v1';
-  const APP_VERSION = 'v1.3';
+  const APP_VERSION = 'v1.4';
+  const ACHIEVEMENTS = [
+    { id: 'early_bird',  name: '朝活の勇者',     icon: '☀', desc: '朝9時前に集中セッションを完了' },
+    { id: 'night_owl',   name: '夜更かし賢者',   icon: '☾', desc: '22時以降に集中セッションを完了' },
+    { id: 'streak_3',    name: '三日坊主突破',   icon: '🔥', desc: 'デイリー目標を3日連続達成' },
+    { id: 'streak_7',    name: '一週間の覇者',   icon: '👑', desc: 'デイリー目標を7日連続達成' },
+    { id: 'no_cancel_5', name: '不動の集中力',   icon: '🛡', desc: 'ノー中断で5回連続完了' },
+    { id: 'day_120',     name: '鉄人の120分',    icon: '⏱', desc: '1日に合計120分以上集中' },
+    { id: 'sessions_10', name: '熟練ワーカー',   icon: '⭐', desc: '累計10回の集中を完了' },
+    { id: 'tasks_10',    name: 'タスク討伐者',   icon: '✓', desc: 'サブタスクを累計10個完了' }
+  ];
+
+  function dateStrFromOffset(offsetDays = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function currentWeekKey() {
+    const d = new Date();
+    const day = d.getDay() || 7; // Mon=1..Sun=7
+    d.setDate(d.getDate() - day + 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
   const D = window.GameData;
   const S = window.Sprites;
   const FX = window.SoundFX;
@@ -87,12 +110,25 @@ window.Game = (() => {
         todayDate: todayStr(),
         todayMinutes: 0,
         totalGachaPulls: 0,
-        dailyLogs: {}, // { "YYYY-MM-DD": minutes }
-        workLogs: {},  // { "ダンジョン名": minutes }
+        dailyLogs: {},    // { "YYYY-MM-DD": minutes }
+        workLogs: {},     // { "ダンジョン名": minutes }
+        hourlyLogs: {},   // { "0".."23": minutes }
+        sessionLogs: [],  // [{ date, time, dungeon, kind, minutes, completedTasks, memo }]
+        nextMemo: '',
+        noCancelStreak: 0,
+        totalTasksDone: 0,
+        unlockedBadges: {}, // { badgeId: isoDate }
+        streak: {
+          count: 0,
+          lastAchievedDate: null,
+          shieldWeek: currentWeekKey(),
+          shieldUsed: false
+        },
         lastExportAt: null,
         sessionsSinceExport: 0,
         minutesSinceExport: 0
       },
+      templates: [], // [{ id, name, subtasks: [] }]
       settings: {
         sound: true,
         volume: 0.25,
@@ -102,6 +138,8 @@ window.Game = (() => {
         autoUpgradeStatus: true,
         autoUpgradeSkill: false,
         autoUpgradeTree: false,
+        dailyGoalMinutes: 60,
+        ambient: { enabled: true, noise: 0, rain: 0, fire: 0, bgm: 0 },
         calmMode: false,
         buyMult: 1
       }
@@ -1340,11 +1378,92 @@ window.Game = (() => {
     return `rgb(${rr},${rg},${rb})`;
   }
 
-  // ===== 日次・作業別ログ =====
-  function recordFocusLog(minutes, dungeonName = '') {
+  // ===== ストリーク・休息シールド・実績バッジ =====
+  function ensureStreakWeek() {
+    if (!isPlainObject(state.stats.streak)) {
+      state.stats.streak = { count: 0, lastAchievedDate: null, shieldWeek: currentWeekKey(), shieldUsed: false };
+    }
+    const wk = currentWeekKey();
+    if (state.stats.streak.shieldWeek !== wk) {
+      state.stats.streak.shieldWeek = wk;
+      state.stats.streak.shieldUsed = false;
+    }
+  }
+
+  function evaluateStreakRollover() {
+    ensureStreakWeek();
+    const st = state.stats.streak;
+    if (!st.lastAchievedDate || st.count <= 0) return;
+    const today = todayStr();
+    const yesterday = dateStrFromOffset(-1);
+    const twoDaysAgo = dateStrFromOffset(-2);
+    if (st.lastAchievedDate === today || st.lastAchievedDate === yesterday) return;
+    // 1日だけ空いていて今週の休息シールド未使用なら自動保護
+    if (st.lastAchievedDate === twoDaysAgo && !st.shieldUsed) {
+      st.shieldUsed = true;
+      st.lastAchievedDate = yesterday;
+      return;
+    }
+    st.count = 0;
+  }
+
+  function updateStreakOnFocus() {
+    evaluateStreakRollover();
+    const goal = Math.max(5, Number(state.settings.dailyGoalMinutes) || 60);
+    const today = todayStr();
+    const todayM = Number(state.stats.todayMinutes) || 0;
+    const st = state.stats.streak;
+    if (todayM >= goal && st.lastAchievedDate !== today) {
+      const yesterday = dateStrFromOffset(-1);
+      if (st.lastAchievedDate === yesterday) st.count = (st.count || 0) + 1;
+      else st.count = 1;
+      st.lastAchievedDate = today;
+      showBanner(`🔥 デイリー目標達成！${st.count}日連続！`, '#f0b429', 2.8);
+    }
+  }
+
+  function unlockBadge(badgeId) {
+    if (!isPlainObject(state.stats.unlockedBadges)) state.stats.unlockedBadges = {};
+    if (state.stats.unlockedBadges[badgeId]) return false;
+    state.stats.unlockedBadges[badgeId] = new Date().toISOString();
+    const def = ACHIEVEMENTS.find(a => a.id === badgeId);
+    if (def) notifyUI('badgeUnlocked', def);
+    return true;
+  }
+
+  function checkAchievements(hour = new Date().getHours()) {
+    if (hour < 9) unlockBadge('early_bird');
+    if (hour >= 22) unlockBadge('night_owl');
+    if ((state.stats.streak?.count || 0) >= 3) unlockBadge('streak_3');
+    if ((state.stats.streak?.count || 0) >= 7) unlockBadge('streak_7');
+    if ((state.stats.noCancelStreak || 0) >= 5) unlockBadge('no_cancel_5');
+    if ((state.stats.todayMinutes || 0) >= 120) unlockBadge('day_120');
+    if ((state.stats.completedSessions || 0) >= 10) unlockBadge('sessions_10');
+    if ((state.stats.totalTasksDone || 0) >= 10) unlockBadge('tasks_10');
+  }
+
+  function canUseShield() {
+    ensureStreakWeek();
+    return !state.stats.streak.shieldUsed && state.stats.streak.count > 0 && state.stats.streak.lastAchievedDate !== todayStr();
+  }
+
+  function useRestShield() {
+    if (!canUseShield()) return false;
+    state.stats.streak.shieldUsed = true;
+    state.stats.streak.lastAchievedDate = todayStr();
+    FX.upgrade();
+    save();
+    notifyUI('streak');
+    return true;
+  }
+
+  // ===== 日次・作業別・時間帯ログ & CSV出力 =====
+  function recordFocusLog(minutes, dungeonName = '', kind = 'complete', memo = '') {
     const m = Math.max(0, Math.round(minutes * 10) / 10);
     if (m <= 0) return;
+    const now = new Date();
     const td = todayStr();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     if (state.stats.todayDate !== td) {
       state.stats.todayDate = td;
       state.stats.todayMinutes = 0;
@@ -1353,15 +1472,126 @@ window.Game = (() => {
     state.stats.totalFocusMinutes = Math.round((state.stats.totalFocusMinutes + m) * 10) / 10;
     if (!isPlainObject(state.stats.dailyLogs)) state.stats.dailyLogs = {};
     state.stats.dailyLogs[td] = Math.round(((Number(state.stats.dailyLogs[td]) || 0) + m) * 10) / 10;
-    // 古いログを整理（最大120日）
     const dKeys = Object.keys(state.stats.dailyLogs).sort();
-    while (dKeys.length > 120) {
-      delete state.stats.dailyLogs[dKeys.shift()];
-    }
+    while (dKeys.length > 120) delete state.stats.dailyLogs[dKeys.shift()];
+
     const wName = String(dungeonName || state.dungeon.baseName || '作業').trim().slice(0, 24) || '作業';
     if (!isPlainObject(state.stats.workLogs)) state.stats.workLogs = {};
     state.stats.workLogs[wName] = Math.round(((Number(state.stats.workLogs[wName]) || 0) + m) * 10) / 10;
+
+    // 時間帯ヒートマップ
+    if (!isPlainObject(state.stats.hourlyLogs)) state.stats.hourlyLogs = {};
+    const hKey = String(now.getHours());
+    state.stats.hourlyLogs[hKey] = Math.round(((Number(state.stats.hourlyLogs[hKey]) || 0) + m) * 10) / 10;
+
+    // CSV出力用セッションログ
+    const doneTasks = Array.isArray(state.dungeon.subtasks)
+      ? state.dungeon.subtasks.filter(t => t.done).length
+      : 0;
+    if (!Array.isArray(state.stats.sessionLogs)) state.stats.sessionLogs = [];
+    state.stats.sessionLogs.unshift({
+      date: td,
+      time: timeStr,
+      dungeon: wName,
+      kind,
+      minutes: m,
+      completedTasks: doneTasks,
+      memo: safeStr(memo, 80)
+    });
+    if (state.stats.sessionLogs.length > 500) state.stats.sessionLogs.length = 500;
+
     state.stats.minutesSinceExport = Math.round(((Number(state.stats.minutesSinceExport) || 0) + m) * 10) / 10;
+    updateStreakOnFocus();
+    checkAchievements(now.getHours());
+  }
+
+  function setNextMemo(text) {
+    const clean = safeStr(text, 80);
+    state.stats.nextMemo = clean;
+    if (Array.isArray(state.stats.sessionLogs) && state.stats.sessionLogs.length > 0 && clean) {
+      state.stats.sessionLogs[0].memo = clean;
+    }
+    save();
+    notifyUI('memo');
+  }
+
+  function csvCell(val) {
+    let s = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+
+  function exportLogsCSV() {
+    const header = ['日付', '時刻', 'ダンジョン名', '種別', '集中分数', '完了タスク数', 'ひとことメモ'];
+    const rows = [header.map(csvCell).join(',')];
+    const logs = Array.isArray(state.stats.sessionLogs) ? state.stats.sessionLogs : [];
+    if (logs.length > 0) {
+      for (const l of logs) {
+        rows.push([
+          l.date,
+          l.time || '',
+          l.dungeon || '',
+          l.kind === 'cancel' ? '中断' : '完了',
+          l.minutes,
+          l.completedTasks || 0,
+          l.memo || ''
+        ].map(csvCell).join(','));
+      }
+    } else {
+      for (const [d, m] of Object.entries(state.stats.dailyLogs || {}).sort()) {
+        rows.push([d, '', '（日次集計）', '集計', m, 0, ''].map(csvCell).join(','));
+      }
+    }
+    return '\uFEFF' + rows.join('\r\n');
+  }
+
+  // ===== 定型業務テンプレート管理 =====
+  function saveCurrentAsTemplate(customName = '') {
+    const name = safeStr(customName || state.dungeon.baseName, 24);
+    if (!name) return null;
+    if (!Array.isArray(state.templates)) state.templates = [];
+    const subtasks = (Array.isArray(state.dungeon.subtasks) ? state.dungeon.subtasks : [])
+      .map(t => safeStr(t.text, 40)).filter(Boolean).slice(0, 10);
+    const existing = state.templates.find(t => t.name === name);
+    if (existing) {
+      existing.subtasks = subtasks;
+      save();
+      notifyUI('template');
+      return existing;
+    }
+    const tpl = {
+      id: 'tpl_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      name,
+      subtasks
+    };
+    state.templates.unshift(tpl);
+    if (state.templates.length > 20) state.templates.length = 20;
+    save();
+    notifyUI('template');
+    return tpl;
+  }
+
+  function deleteTemplate(id) {
+    if (!Array.isArray(state.templates)) return;
+    state.templates = state.templates.filter(t => t.id !== id);
+    save();
+    notifyUI('template');
+  }
+
+  function applyTemplate(id, savePrevTrophy = true) {
+    if (!Array.isArray(state.templates)) return null;
+    const tpl = state.templates.find(t => t.id === id);
+    if (!tpl) return null;
+    const awarded = startNewDungeon(tpl.name, savePrevTrophy);
+    state.dungeon.subtasks = (tpl.subtasks || []).slice(0, 10).map((text, idx) => ({
+      id: 'st_' + Date.now() + '_' + idx,
+      text: safeStr(text, 40),
+      done: false,
+      rewarded: false
+    }));
+    save();
+    notifyUI('subtask');
+    return { tpl, awarded };
   }
 
   function getRecentDailyLogs(days = 7) {
@@ -1423,8 +1653,9 @@ window.Game = (() => {
       state.sp += reward.sp;
       state.dungeon.focusMinutes = Math.round((state.dungeon.focusMinutes + minutes) * 10) / 10;
       state.stats.completedSessions++;
+      state.stats.noCancelStreak = (Number(state.stats.noCancelStreak) || 0) + 1;
       state.stats.sessionsSinceExport = (Number(state.stats.sessionsSinceExport) || 0) + 1;
-      recordFocusLog(minutes, state.dungeon.baseName);
+      recordFocusLog(minutes, state.dungeon.baseName, 'complete', '');
 
       FX.timerComplete();
       showBanner(`集中完了！ 召喚キー+${reward.keys} SP+${reward.sp}`, '#38b87c', 3.4);
@@ -1540,10 +1771,11 @@ window.Game = (() => {
     state.timer.endAt = 0;
     state.timer.mode = 'focus';
     if (partial.minutes > 0) {
+      state.stats.noCancelStreak = 0;
       state.gachaKeys += partial.keys;
       state.sp += partial.sp;
       state.dungeon.focusMinutes = Math.round((state.dungeon.focusMinutes + partial.minutes) * 10) / 10;
-      recordFocusLog(partial.minutes, state.dungeon.baseName);
+      recordFocusLog(partial.minutes, state.dungeon.baseName, 'cancel', '');
       showBanner(`中断（端数報酬）：キー+${partial.keys} SP+${partial.sp}`, '#f0b429', 2.4);
     }
     save();
@@ -1577,6 +1809,8 @@ window.Game = (() => {
     let reward = null;
     if (task.done && !task.rewarded) {
       task.rewarded = true;
+      state.stats.totalTasksDone = (Number(state.stats.totalTasksDone) || 0) + 1;
+      checkAchievements();
       const eStat = getEnemyStats(state.dungeon.clearCount, Math.min(9, state.dungeon.wave));
       const goldBonus = Math.max(20, Math.round(eStat.gold * 2));
       const expBonus = Math.max(15, Math.round(eStat.exp * 2));
@@ -2107,8 +2341,80 @@ window.Game = (() => {
       ? new Date(Date.parse(rawStats.lastExportAt)).toISOString()
       : null;
 
+    const hourlyLogs = {};
+    if (isPlainObject(rawStats.hourlyLogs)) {
+      for (let h = 0; h < 24; h++) {
+        const val = Math.round(safeNum(rawStats.hourlyLogs[String(h)], 0, 0, 1e6) * 10) / 10;
+        if (val > 0) hourlyLogs[String(h)] = val;
+      }
+    }
+
+    const sessionLogs = [];
+    if (Array.isArray(rawStats.sessionLogs)) {
+      const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+      for (const l of rawStats.sessionLogs.slice(0, 500)) {
+        if (!isPlainObject(l)) continue;
+        const dStr = (typeof l.date === 'string' && dateRe.test(l.date)) ? l.date : today;
+        sessionLogs.push({
+          date: dStr,
+          time: safeStr(l.time, 8),
+          dungeon: safeStr(l.dungeon, 24),
+          kind: l.kind === 'cancel' ? 'cancel' : 'complete',
+          minutes: Math.round(safeNum(l.minutes, 0, 0, 1440) * 10) / 10,
+          completedTasks: safeInt(l.completedTasks, 0, 0, 100),
+          memo: safeStr(l.memo, 80)
+        });
+      }
+    }
+
+    const unlockedBadges = {};
+    if (isPlainObject(rawStats.unlockedBadges)) {
+      const validBadges = new Set(ACHIEVEMENTS.map(a => a.id));
+      for (const [bid, bts] of Object.entries(rawStats.unlockedBadges)) {
+        if (validBadges.has(bid) && typeof bts === 'string' && Number.isFinite(Date.parse(bts))) {
+          unlockedBadges[bid] = new Date(Date.parse(bts)).toISOString();
+        }
+      }
+    }
+
+    const rawStreak = isPlainObject(rawStats.streak) ? rawStats.streak : {};
+    const streak = {
+      count: safeInt(rawStreak.count, 0, 0, 99999),
+      lastAchievedDate: (typeof rawStreak.lastAchievedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawStreak.lastAchievedDate))
+        ? rawStreak.lastAchievedDate : null,
+      shieldWeek: (typeof rawStreak.shieldWeek === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawStreak.shieldWeek))
+        ? rawStreak.shieldWeek : currentWeekKey(),
+      shieldUsed: Boolean(rawStreak.shieldUsed)
+    };
+
+    const templates = [];
+    if (Array.isArray(parsed.templates)) {
+      for (const t of parsed.templates.slice(0, 20)) {
+        if (!isPlainObject(t)) continue;
+        const name = safeStr(t.name, 24);
+        if (!name) continue;
+        const subtasks = Array.isArray(t.subtasks)
+          ? t.subtasks.slice(0, 10).map(s => safeStr(s, 40)).filter(Boolean)
+          : [];
+        templates.push({
+          id: safeStr(t.id, 40) || ('tpl_' + Date.now() + '_' + templates.length),
+          name,
+          subtasks
+        });
+      }
+    }
+
+    const rawAmb = isPlainObject(rawSet.ambient) ? rawSet.ambient : {};
+    const ambient = {
+      enabled: rawAmb.enabled !== undefined ? Boolean(rawAmb.enabled) : true,
+      noise: safeNum(rawAmb.noise, 0, 0, 1),
+      rain: safeNum(rawAmb.rain, 0, 0, 1),
+      fire: safeNum(rawAmb.fire, 0, 0, 1),
+      bgm: safeNum(rawAmb.bgm, 0, 0, 1)
+    };
+
     state = {
-      version: 2,
+      version: 3,
       initialized: Boolean(parsed.initialized),
       lastTickAt: safeInt(parsed.lastTickAt, Date.now(), 0, 4e12),
       gold: safeInt(parsed.gold, 0, 0, 1e15),
@@ -2151,10 +2457,18 @@ window.Game = (() => {
         totalGachaPulls: safeInt(rawStats.totalGachaPulls, 0, 0, 1e9),
         dailyLogs,
         workLogs: sanitizeWorkLogs(rawStats.workLogs),
+        hourlyLogs,
+        sessionLogs,
+        nextMemo: safeStr(rawStats.nextMemo, 80),
+        noCancelStreak: safeInt(rawStats.noCancelStreak, 0, 0, 99999),
+        totalTasksDone: safeInt(rawStats.totalTasksDone, 0, 0, 999999),
+        unlockedBadges,
+        streak,
         lastExportAt,
         sessionsSinceExport: safeInt(rawStats.sessionsSinceExport, 0, 0, 1e6),
         minutesSinceExport: Math.round(safeNum(rawStats.minutesSinceExport, 0, 0, 1e6) * 10) / 10
       },
+      templates,
       settings: {
         sound: rawSet.sound !== undefined ? Boolean(rawSet.sound) : true,
         volume: safeNum(rawSet.volume, 0.25, 0, 1),
@@ -2164,13 +2478,17 @@ window.Game = (() => {
         autoUpgradeStatus: rawSet.autoUpgradeStatus !== undefined ? Boolean(rawSet.autoUpgradeStatus) : true,
         autoUpgradeSkill: Boolean(rawSet.autoUpgradeSkill),
         autoUpgradeTree: Boolean(rawSet.autoUpgradeTree),
+        dailyGoalMinutes: safeInt(rawSet.dailyGoalMinutes, 60, 5, 480),
+        ambient,
         calmMode: Boolean(rawSet.calmMode),
         buyMult: (rawSet.buyMult === 1 || rawSet.buyMult === 10 || rawSet.buyMult === 'MAX') ? rawSet.buyMult : 1
       }
     };
 
+    evaluateStreakRollover();
     FX.setEnabled(state.settings.sound);
     FX.setVolume(state.settings.volume);
+    if (FX.setAmbientConfig) FX.setAmbientConfig(state.settings.ambient);
     return null;
   }
 
@@ -2377,6 +2695,7 @@ window.Game = (() => {
     const dt = Math.min(0.08, Math.max(0.001, rawDt));
 
     checkTimerCompletion();
+    if (FX.setAmbientActive) FX.setAmbientActive(isFocusActive());
     if (state.initialized && isFocusActive()) {
       updateBattle(dt);
       autoUpgradeTimer += dt;
@@ -2514,7 +2833,15 @@ window.Game = (() => {
     addSubtask,
     toggleSubtask,
     deleteSubtask,
+    ACHIEVEMENTS,
     getRecentDailyLogs,
+    canUseShield,
+    useRestShield,
+    setNextMemo,
+    exportLogsCSV,
+    saveCurrentAsTemplate,
+    deleteTemplate,
+    applyTemplate,
     shouldRemindBackup,
     mergeAndEquipAll,
     canPullGacha,

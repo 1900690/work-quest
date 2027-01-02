@@ -368,6 +368,30 @@
     const calmLabel = $('calmTaskLabel');
     if (calmLabel) calmLabel.textContent = st.dungeon.baseName || '作業未設定';
 
+    // デイリー目標・ストリーク・休息シールド
+    const goal = Math.max(5, Number(st.settings.dailyGoalMinutes) || 60);
+    const tMin = Math.round(Number(st.stats.todayMinutes) || 0);
+    if ($('dailyGoalText')) {
+      $('dailyGoalText').textContent = tMin >= goal
+        ? `今日の目標 ${tMin} / ${goal}分 達成！`
+        : `今日の目標 ${tMin} / ${goal}分`;
+    }
+    if ($('dailyGoalFill')) {
+      $('dailyGoalFill').style.width = `${Math.min(100, (tMin / goal) * 100)}%`;
+    }
+    if ($('streakBadge')) {
+      $('streakBadge').textContent = `🔥 ${st.stats.streak?.count || 0}日連続`;
+    }
+    if ($('btnUseShield')) {
+      const used = Boolean(st.stats.streak?.shieldUsed);
+      $('btnUseShield').textContent = used ? '🛡 シールド使用済' : '🛡 シールド残1';
+      $('btnUseShield').disabled = !G.canUseShield();
+    }
+    const memoEl = $('nextMemoInput');
+    if (memoEl && document.activeElement !== memoEl) {
+      memoEl.value = st.stats.nextMemo || '';
+    }
+
     // タイマーカード
     const card = $('timerCard');
     const isBreak = st.timer.mode === 'break';
@@ -1116,7 +1140,10 @@
     body.innerHTML = `
       <div class="section-bar">
         <div class="section-title">現在のダンジョン</div>
-        <button type="button" class="btn btn-xs btn-sky" id="btnSwitchDungeon">終了して新ダンジョンへ</button>
+        <div class="btn-group">
+          <button type="button" class="btn btn-xs btn-emerald" id="btnSaveTemplate">テンプレ保存</button>
+          <button type="button" class="btn btn-xs btn-sky" id="btnSwitchDungeon">終了して新ダンジョンへ</button>
+        </div>
       </div>
       <div class="dungeon-card">
         <div class="dungeon-card-left">
@@ -1128,9 +1155,22 @@
           </div>
         </div>
       </div>
+      ${Array.isArray(st.templates) && st.templates.length > 0 ? `
+        <div class="tpl-list-row">
+          ${st.templates.map(t => `
+            <span class="tpl-chip-wrap">
+              <button type="button" class="tpl-chip-btn" data-apply-tpl="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${(t.subtasks || []).length})</button>
+              <button type="button" class="tpl-chip-del" data-del-tpl="${escapeHtml(t.id)}" aria-label="削除">×</button>
+            </span>
+          `).join('')}
+        </div>
+      ` : ''}
       <div class="section-bar">
         <div class="section-title">集中ログ（直近7日間）</div>
-        <span style="font-size:11px;color:var(--muted);">累計 ${Math.round(st.stats.totalFocusMinutes)}分</span>
+        <div class="btn-group">
+          <span style="font-size:11px;color:var(--muted);">累計 ${Math.round(st.stats.totalFocusMinutes)}分</span>
+          <button type="button" class="btn btn-xs btn-gold" id="btnTrophyCsv">CSV出力</button>
+        </div>
       </div>
       ${(() => {
         const days = G.getRecentDailyLogs(7);
@@ -1155,6 +1195,36 @@
         return `<div class="log-card"><div class="log-chart">${bars}</div>${workHtml}</div>`;
       })()}
       <div class="section-bar" style="margin-top:10px;">
+        <div class="section-title">時間帯ヒートマップ（0〜23時）</div>
+      </div>
+      ${(() => {
+        const hl = st.stats.hourlyLogs || {};
+        const maxH = Math.max(15, ...Array.from({ length: 24 }, (_, h) => Number(hl[String(h)]) || 0));
+        const cells = Array.from({ length: 24 }, (_, h) => {
+          const val = Math.round(Number(hl[String(h)]) || 0);
+          let lv = '';
+          if (val > 0) {
+            const r = val / maxH;
+            lv = r >= 0.75 ? 'lv4' : r >= 0.45 ? 'lv3' : r >= 0.2 ? 'lv2' : 'lv1';
+          }
+          return `<div class="hm-cell ${lv}" title="${h}時台: ${val}分">${h}時</div>`;
+        }).join('');
+        return `<div class="heatmap-grid">${cells}</div>`;
+      })()}
+      <div class="section-bar" style="margin-top:10px;">
+        <div class="section-title">実績バッジ（${Object.keys(st.stats.unlockedBadges || {}).length}/${G.ACHIEVEMENTS.length}）</div>
+      </div>
+      <div class="badge-grid">
+        ${G.ACHIEVEMENTS.map(a => {
+          const unlocked = Boolean(st.stats.unlockedBadges?.[a.id]);
+          return `
+            <div class="badge-card ${unlocked ? 'unlocked' : ''}">
+              <div class="badge-head">${escapeHtml(a.icon)} ${escapeHtml(a.name)}</div>
+              <div class="badge-desc">${escapeHtml(a.desc)}</div>
+            </div>`;
+        }).join('')}
+      </div>
+      <div class="section-bar" style="margin-top:10px;">
         <div class="section-title">トロフィーコレクション（${st.trophies.length}）</div>
       </div>
       ${trophiesHtml}
@@ -1162,6 +1232,41 @@
 
     $('btnSwitchDungeon').addEventListener('click', () => {
       openDungeonModal('switch');
+    });
+    const saveTplBtn = $('btnSaveTemplate');
+    if (saveTplBtn) {
+      saveTplBtn.addEventListener('click', () => {
+        const t = G.saveCurrentAsTemplate();
+        if (t) {
+          FX.click();
+          showToast(`「${t.name}」を定型テンプレートに保存しました`, 'ok');
+          renderTrophyTab(body);
+        }
+      });
+    }
+    const csvBtn = $('btnTrophyCsv');
+    if (csvBtn) {
+      csvBtn.addEventListener('click', () => {
+        downloadCsvFile();
+      });
+    }
+    body.querySelectorAll('[data-apply-tpl]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        FX.unlock();
+        const res = G.applyTemplate(btn.dataset.applyTpl, true);
+        if (res) {
+          showToast(`テンプレート「${res.tpl.name}」を呼び出しました`, 'ok');
+          renderSubtasks();
+          updateHUD();
+          renderTrophyTab(body);
+        }
+      });
+    });
+    body.querySelectorAll('[data-del-tpl]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        G.deleteTemplate(btn.dataset.delTpl);
+        renderTrophyTab(body);
+      });
     });
 
     body.querySelectorAll('[data-trophy]').forEach(card => {
@@ -1248,6 +1353,35 @@
       });
       chips.appendChild(c);
     });
+    const tplWrap = $('dungeonTemplatesWrap');
+    const tplList = $('dungeonTemplatesList');
+    const tpls = Array.isArray(G.getState().templates) ? G.getState().templates : [];
+    if (tplWrap && tplList) {
+      if (tpls.length > 0) {
+        tplWrap.style.display = 'flex';
+        tplList.innerHTML = '';
+        tpls.forEach(t => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'chip';
+          b.textContent = `${t.name} (${(t.subtasks || []).length})`;
+          b.addEventListener('click', () => {
+            FX.unlock();
+            const res = G.applyTemplate(t.id, mode === 'switch');
+            if (res) {
+              $('dungeonModal').classList.add('hidden');
+              showToast(`テンプレート「${res.tpl.name}」で開始しました`, 'ok');
+              renderSubtasks();
+              updateHUD();
+              renderTab();
+            }
+          });
+          tplList.appendChild(b);
+        });
+      } else {
+        tplWrap.style.display = 'none';
+      }
+    }
     $('dungeonModal').classList.remove('hidden');
     setTimeout(() => $('dungeonNameInput').focus(), 80);
   }
@@ -1713,6 +1847,16 @@
     $('setAutoSkillBtn').className = 'btn btn-sm ' + (st.settings.autoUpgradeSkill ? 'btn-emerald' : 'btn-dark');
     $('setAutoTreeBtn').textContent = st.settings.autoUpgradeTree ? 'ON' : 'OFF';
     $('setAutoTreeBtn').className = 'btn btn-sm ' + (st.settings.autoUpgradeTree ? 'btn-emerald' : 'btn-dark');
+    if ($('setDailyGoal')) $('setDailyGoal').value = st.settings.dailyGoalMinutes || 60;
+    const amb = st.settings.ambient || { enabled: true, noise: 0, rain: 0, fire: 0, bgm: 0 };
+    if ($('setAmbEnabledBtn')) {
+      $('setAmbEnabledBtn').textContent = amb.enabled ? 'ON' : 'OFF';
+      $('setAmbEnabledBtn').className = 'btn btn-xs ' + (amb.enabled ? 'btn-emerald' : 'btn-dark');
+    }
+    if ($('ambNoise')) $('ambNoise').value = amb.noise || 0;
+    if ($('ambRain')) $('ambRain').value = amb.rain || 0;
+    if ($('ambFire')) $('ambFire').value = amb.fire || 0;
+    if ($('ambBgm')) $('ambBgm').value = amb.bgm || 0;
     const expEl = $('lastExportInfo');
     if (expEl) {
       expEl.textContent = st.stats.lastExportAt
@@ -1763,6 +1907,9 @@
         if (ev === 'focusPrompt') {
           $('timerCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
           return;
+        }
+        if (ev === 'badgeUnlocked' && payload) {
+          showToast(`実績解除：${payload.icon} ${payload.name}`, 'ok');
         }
         if (ev === 'subtask' || ev === 'dungeon' || ev === 'full') {
           renderSubtasks();
@@ -1837,6 +1984,79 @@
       };
       reader.readAsText(file, 'utf-8');
     }
+
+    function downloadCsvFile() {
+      const csv = G.exportLogsCSV();
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, '0');
+      const filename = `work-hero-logs-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.csv`;
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`作業ログ「${filename}」を出力しました`, 'ok');
+    }
+
+    // PWA Service Worker 登録（https / localhost 環境のみ）
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    // 休息シールド & ひとことメモ
+    $('btnUseShield').addEventListener('click', () => {
+      FX.unlock();
+      if (G.useRestShield()) {
+        showToast('🛡 休息シールドを使用しました！連続記録を保護しました', 'ok');
+        updateHUD();
+      }
+    });
+    $('nextMemoInput').addEventListener('change', (e) => {
+      G.setNextMemo(e.target.value);
+      showToast('メモを保存しました');
+    });
+
+    // デイリー目標 & 環境音ミキサー & CSV出力
+    $('setDailyGoal').addEventListener('change', (e) => {
+      const v = Math.max(5, Math.min(480, Math.round(Number(e.target.value) || 60)));
+      G.getState().settings.dailyGoalMinutes = v;
+      e.target.value = v;
+      G.save();
+      updateHUD();
+    });
+    $('setAmbEnabledBtn').addEventListener('click', () => {
+      FX.unlock();
+      const st = G.getState();
+      if (!st.settings.ambient) st.settings.ambient = { enabled: true, noise: 0, rain: 0, fire: 0, bgm: 0 };
+      st.settings.ambient.enabled = !st.settings.ambient.enabled;
+      if (FX.setAmbientConfig) FX.setAmbientConfig(st.settings.ambient);
+      G.save();
+      syncSettingsUI();
+    });
+    [
+      ['ambNoise', 'noise'],
+      ['ambRain', 'rain'],
+      ['ambFire', 'fire'],
+      ['ambBgm', 'bgm']
+    ].forEach(([elId, key]) => {
+      $(elId).addEventListener('input', (e) => {
+        FX.unlock();
+        const st = G.getState();
+        if (!st.settings.ambient) st.settings.ambient = { enabled: true, noise: 0, rain: 0, fire: 0, bgm: 0 };
+        st.settings.ambient[key] = Number(e.target.value);
+        if (FX.setAmbientConfig) FX.setAmbientConfig(st.settings.ambient);
+        G.save();
+      });
+    });
+    $('btnExportCsv').addEventListener('click', () => {
+      FX.unlock();
+      FX.click();
+      downloadCsvFile();
+    });
 
     // タブ切替
     document.querySelectorAll('.tab-btn').forEach(btn => {

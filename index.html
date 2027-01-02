@@ -10,6 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+  <meta name="theme-color" content="#14181f">
+  <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,7 +20,7 @@
     <header class="topbar">
       <div class="brand">
         <img id="brandIcon" class="px" alt="勇者アイコン">
-        <h1>ワーク勇者クエスト <span id="appVersionBadge" class="version-badge">v1.3</span></h1>
+        <h1>ワーク勇者クエスト <span id="appVersionBadge" class="version-badge">v1.4</span></h1>
       </div>
       <div class="top-actions">
         <button id="btnPip" class="icon-btn" type="button" title="最前面フローティング小窓タイマー">小窓</button>
@@ -136,6 +138,20 @@
             <div id="timerStreak" class="timer-streak">今日 0分 / 累計 0回</div>
           </div>
 
+          <!-- 今日の目標・ストリーク・休息シールド -->
+          <div class="daily-goal-bar">
+            <div class="daily-goal-top">
+              <span id="dailyGoalText" class="daily-goal-text">今日の目標 0 / 60分</span>
+              <div class="streak-badges">
+                <span id="streakBadge" class="streak-badge">🔥 0日連続</span>
+                <button id="btnUseShield" type="button" class="shield-btn" title="週1回使える連続記録の保護シールド">🛡 シールド残1</button>
+              </div>
+            </div>
+            <div class="bar-track" style="height:6px;">
+              <div id="dailyGoalFill" class="bar-fill gold-bar" style="width:0%;"></div>
+            </div>
+          </div>
+
           <!-- 集中表示モード用のコンパクト表示（現在ダンジョン名） -->
           <div id="calmTaskLabel" class="calm-task-label">---</div>
 
@@ -168,6 +184,11 @@
               <div id="timerProgress" class="bar-fill timer" style="width:0%;"></div>
             </div>
             <div id="timerBuffNote" class="buff-note">集中バフ発動中：戦闘進行中・GOLD+50%・EXP+50% ／ 終了後にガチャ開放！</div>
+          </div>
+          <!-- 次にやること（ひとことメモ） -->
+          <div id="nextMemoBox" class="next-memo-box">
+            <span class="next-memo-lbl">次のメモ:</span>
+            <input id="nextMemoInput" type="text" maxlength="80" placeholder="休憩明けや翌日にやることを1行メモ（自動保存）" aria-label="次にやることメモ">
           </div>
         </section>
 
@@ -209,7 +230,7 @@
       <div class="start-hero">
         <img id="startHeroImg" class="px" alt="勇者">
         <div class="start-hero-text">
-          <h2>ワーク勇者クエスト <span id="startVersionBadge" class="version-badge">v1.3</span></h2>
+          <h2>ワーク勇者クエスト <span id="startVersionBadge" class="version-badge">v1.4</span></h2>
           <p>仕事や勉強をしながら勇者を育てて魔王を倒す、作業支援・ドット絵放置RPGです。</p>
         </div>
       </div>
@@ -254,6 +275,10 @@
       </p>
       <input id="dungeonNameInput" class="modal-input" type="text" maxlength="24" placeholder="例：資料作成の迷宮">
       <div id="dungeonSuggestions" class="chip-row"></div>
+      <div id="dungeonTemplatesWrap" class="tpl-modal-wrap" style="display:none;">
+        <div class="tpl-modal-title">定型テンプレート（1クリック呼び出し）</div>
+        <div id="dungeonTemplatesList" class="chip-row"></div>
+      </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button id="btnDungeonCancel" class="btn btn-dark" type="button" style="display:none;">キャンセル</button>
         <button id="btnDungeonSubmit" class="btn btn-gold" type="button">冒険をはじめる</button>
@@ -311,6 +336,20 @@
         <button id="setNotifBtn" class="btn btn-sm btn-dark" type="button">有効化</button>
       </div>
       <div class="setting-row">
+        <span>デイリー目標（分）</span>
+        <input id="setDailyGoal" type="number" min="5" max="480" value="60" class="setting-num-input">
+      </div>
+      <div class="setting-block">
+        <div class="setting-block-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>集中用環境音ミキサー（稼働中自動再生）</span>
+          <button id="setAmbEnabledBtn" class="btn btn-xs btn-emerald" type="button">ON</button>
+        </div>
+        <div class="setting-row compact"><span>ホワイトノイズ</span><input id="ambNoise" type="range" min="0" max="1" step="0.05" value="0"></div>
+        <div class="setting-row compact"><span>雨音</span><input id="ambRain" type="range" min="0" max="1" step="0.05" value="0"></div>
+        <div class="setting-row compact"><span>焚き火</span><input id="ambFire" type="range" min="0" max="1" step="0.05" value="0"></div>
+        <div class="setting-row compact"><span>チップチューンBGM</span><input id="ambBgm" type="range" min="0" max="1" step="0.05" value="0"></div>
+      </div>
+      <div class="setting-row">
         <span>集中終了後に自動で5分休憩を開始</span>
         <button id="setAutoBreakBtn" class="btn btn-sm btn-dark" type="button">OFF</button>
       </div>
@@ -342,12 +381,13 @@
         <input id="settingsSaveFile" type="file" accept=".json,application/json" hidden>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
           <button id="btnExportSave" class="btn btn-sky btn-sm" type="button">JSONを保存</button>
+          <button id="btnExportCsv" class="btn btn-gold btn-sm" type="button">ログCSV出力</button>
           <button id="btnImportSave" class="btn btn-emerald btn-sm" type="button">JSONを読み込み</button>
           <button id="btnResetSave" class="btn btn-crimson btn-sm" type="button" style="margin-left:auto;">全データ初期化</button>
         </div>
         <div id="settingsSaveStatus" class="save-file-status"></div>
       </div>
-      <div id="settingsVersionInfo" class="settings-version-info">バージョン: v1.3</div>
+      <div id="settingsVersionInfo" class="settings-version-info">バージョン: v1.4</div>
     </div>
   </div>
 

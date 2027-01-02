@@ -190,6 +190,10 @@
   }
 
   function setStaticIcons() {
+    const ver = G.getVersion ? G.getVersion() : 'v1.3';
+    if ($('appVersionBadge')) $('appVersionBadge').textContent = ver;
+    if ($('startVersionBadge')) $('startVersionBadge').textContent = ver;
+    if ($('settingsVersionInfo')) $('settingsVersionInfo').textContent = `バージョン: ${ver}`;
     $('brandIcon').src = S.getDataURL('hero_1', 3);
     $('startHeroImg').src = S.getDataURL('hero_1', 4);
     $('iconGold').src = S.getDataURL('coin', 3);

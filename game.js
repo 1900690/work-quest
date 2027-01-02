@@ -3,6 +3,7 @@
 // ============================================================
 window.Game = (() => {
   const SAVE_KEY = 'work_hero_rpg_save_v1';
+  const APP_VERSION = 'v1.3';
   const D = window.GameData;
   const S = window.Sprites;
   const FX = window.SoundFX;
@@ -2474,6 +2475,7 @@ window.Game = (() => {
     init,
     attachCanvas,
     resizeCanvas,
+    getVersion: () => APP_VERSION,
     getState: () => state,
     getBattle: () => battle,
     calculateStats,

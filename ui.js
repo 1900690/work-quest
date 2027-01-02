@@ -1259,7 +1259,7 @@
       icon: 'hero_1',
       iconKind: 'sprite',
       target: null,
-      tags: ['作業支援', '放置RPG', '全14ステップ'],
+      tags: ['作業支援', '放置RPG', '全15ステップ'],
       body: `
         <p>このゲームは<strong>仕事や勉強などの作業を支援する放置RPG</strong>です。</p>
         <ul>
@@ -1466,6 +1466,24 @@
           <li><strong>「終了して新ダンジョンへ」</strong>を押すと今の記録を更新して新しい作業名のダンジョンへ出発できます。</li>
           <li>下のトロフィーカードをクリックすると、<strong>到達Lvと当時のスキルツリー図</strong>をいつでも見返せます。</li>
         </ul>
+      `
+    },
+    {
+      title: 'キーボードショートカット（PC向け）',
+      icon: 'boot',
+      iconKind: 'icon',
+      target: null,
+      tags: ['Space', '1〜6キー', '素早い操作'],
+      body: `
+        <p>PC作業中は、キーボードだけで素早く操作できます。</p>
+        <ul>
+          <li><strong>Space</strong>：集中タイマーの<strong>開始／一時停止／再開</strong></li>
+          <li><strong>1〜6キー</strong>：右カラムのタブを切替<br>（1:強化 / 2:スキル / 3:装備 / 4:仲間 / 5:ガチャ / 6:トロフィー）</li>
+          <li><strong>← / → / Enter / Esc</strong>：このチュートリアルの移動・終了</li>
+        </ul>
+        <div class="tut-note">
+          ※入力欄にフォーカスしているときや、モーダル・チュートリアル表示中はゲーム操作のショートカットは無効になります。
+        </div>
       `
     },
     {

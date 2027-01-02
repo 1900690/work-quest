@@ -46,6 +46,7 @@
 
   function setStaticIcons() {
     $('brandIcon').src = S.getDataURL('hero_1', 3);
+    $('startHeroImg').src = S.getDataURL('hero_1', 4);
     $('iconGold').src = S.getDataURL('coin', 3);
     $('iconKey').src = S.getDataURL('key', 3);
     $('iconSp').src = S.iconURL('spark', 3);
@@ -940,17 +941,30 @@
     $('trophyModal').classList.remove('hidden');
   }
 
+  // ===== 初回スタート画面（ダンジョン名入力前） =====
+  function openStartModal() {
+    $('dungeonModal').classList.add('hidden');
+    $('settingsModal').classList.add('hidden');
+    $('startModal').classList.remove('hidden');
+  }
+
+  function closeStartModal() {
+    $('startModal').classList.add('hidden');
+  }
+
   // ===== ダンジョン名モーダル =====
   function openDungeonModal(mode) {
     dungeonModalMode = mode;
     const isInit = mode === 'init';
+    $('startModal').classList.add('hidden');
     $('dungeonModalTitle').textContent = isInit ? '入るダンジョンの名前を決めよう' : 'ダンジョンを終了して新しく始める';
     $('dungeonModalDesc').textContent = isInit
       ? '今日の仕事や目標をダンジョン名にすると、魔王討伐時にその名前・到達Lv・スキルツリーを刻んだトロフィーがもらえます！'
       : '現在のダンジョンを終了して到達Lvとスキルツリー入りのトロフィーを記録し、新しいダンジョンへ出発します。';
-    $('btnDungeonCancel').style.display = isInit ? 'none' : 'inline-flex';
+    $('btnDungeonCancel').style.display = 'inline-flex';
+    $('btnDungeonCancel').textContent = isInit ? '戻る' : 'キャンセル';
     $('btnDungeonSubmit').textContent = isInit ? '冒険をはじめる' : 'トロフィー記録して出発';
-    $('dungeonNameInput').value = isInit ? '' : '';
+    $('dungeonNameInput').value = '';
     const chips = $('dungeonSuggestions');
     chips.innerHTML = '';
     D.DUNGEON_SUGGESTIONS.forEach(s => {
@@ -966,6 +980,429 @@
     });
     $('dungeonModal').classList.remove('hidden');
     setTimeout(() => $('dungeonNameInput').focus(), 80);
+  }
+
+  // ===== インタラクティブ・チュートリアル（各ボタン＆全タブ解説） =====
+  const TUTORIAL_STEPS = [
+    {
+      title: 'ようこそ！ワーク勇者クエストへ',
+      icon: 'hero_1',
+      iconKind: 'sprite',
+      target: null,
+      tags: ['作業支援', '放置RPG', '全14ステップ'],
+      body: `
+        <p>このゲームは<strong>仕事や勉強などの作業を支援する放置RPG</strong>です。</p>
+        <ul>
+          <li>作業中に勇者と仲間が<strong>自動で戦ってゴールドやEXPを収集</strong>します。</li>
+          <li><strong>集中タイマー</strong>を完了するとガチャ用の召喚キーとSPが手に入ります。</li>
+          <li>ここからは<strong>画面の各ボタン・タイマー・全6タブ</strong>の使い方を順番に説明します！</li>
+        </ul>
+      `
+    },
+    {
+      title: 'バトル画面とダンジョン情報',
+      icon: 'wp_iron',
+      iconKind: 'sprite',
+      target: '.battle-card',
+      subFocus: '.dungeon-bar',
+      tags: ['ダンジョン名', 'W1〜W10', '自動周回＆再挑戦'],
+      body: `
+        <ul>
+          <li>左上に<strong>ダンジョン名（作業名）</strong>・クリア回数・背景エリア・現在のWaveを表示します。</li>
+          <li><strong>W1〜W9</strong>は通常敵（3体で次へ）、<strong>W10</strong>は制限時間30秒の<strong>魔王戦</strong>です。</li>
+          <li>魔王を倒すとクリア数が加算され、敵が強化された状態で周回が続きます。</li>
+        </ul>
+        <div class="tut-note">
+          敗北・時間切れでも最初には戻らず、<strong>1つ前のWaveを自動周回</strong>します。画面下に表示される<strong>「再挑戦する」</strong>ボタンでいつでも再戦できます。
+        </div>
+      `
+    },
+    {
+      title: 'リソースバーの見かた',
+      icon: 'coin',
+      iconKind: 'sprite',
+      target: '.resource-bar',
+      tags: ['ゴールド', '召喚キー', 'スキルP', '勇者Lv'],
+      body: `
+        <ul>
+          <li><strong>ゴールド</strong>：敵を倒すと貯まり、ステータスや装備・仲間の強化に使います。</li>
+          <li><strong>召喚キー</strong>：<strong>集中タイマー完了時のみ</strong>獲得。ガチャを引くのに使います。</li>
+          <li><strong>スキルP (SP)</strong>：<strong>集中タイマー完了時のみ</strong>獲得。スキルの強化やツリー解放に使います。</li>
+          <li><strong>勇者Lv</strong>：EXPゲージが満タンでレベルUPし、HPが全回復します。</li>
+        </ul>
+      `
+    },
+    {
+      title: '自動スキル枠と総合戦闘力',
+      icon: 'sk_slash',
+      iconKind: 'sprite',
+      target: '.skill-hud',
+      tags: ['自動発動', '最大4枠', 'CT表示'],
+      body: `
+        <ul>
+          <li>左の<strong>4つのマス</strong>は、装備しているアクティブスキルの状況です。</li>
+          <li>戦闘中は<strong>自動で発動</strong>し、クールタイム（残り秒数）が数字で表示されます。</li>
+          <li>右端の<strong>総合戦闘力</strong>は、勇者の強さの目安スコアです。強化の成果がひと目でわかります。</li>
+        </ul>
+      `
+    },
+    {
+      title: 'ヘッダーの各ボタン',
+      icon: 'clock',
+      iconKind: 'icon',
+      target: '.top-actions',
+      tags: ['集中表示', 'SE切替', '遊び方', '設定'],
+      body: `
+        <ul>
+          <li><strong>集中表示</strong>：背景や揺れを抑える省電力モード。作業中に動きを抑えたいときにおすすめです。</li>
+          <li><strong>SE: ON / OFF</strong>：8-bit効果音のオン／オフを切り替えます。</li>
+          <li><strong>遊び方</strong>：いつでもこのチュートリアルを最初から見返せます。</li>
+          <li><strong>設定</strong>：音量・完了通知・自動再挑戦・<strong>セーブJSONの書き出し／読み込み／初期化</strong>ができます。</li>
+        </ul>
+      `
+    },
+    {
+      title: '仕事集中タイマー（ゲームの要！）',
+      icon: 'clock',
+      iconKind: 'icon',
+      target: '#timerCard',
+      subFocus: '#btnTimerStart',
+      tags: ['1〜60分', '集中バフ', '自動強化', 'キー＆SP獲得'],
+      body: `
+        <ul>
+          <li><strong>1分〜60分</strong>のボタン、または数値入力で作業時間を決めて<strong>「集中スタート」</strong>を押します。</li>
+          <li>稼働中は<strong>GOLD+50%・EXP+50%</strong>の集中バフと、強化・スキルの<strong>自動強化</strong>が働きます！</li>
+          <li>タイマーを最後まで完了すると、<strong>召喚キーとSP</strong>がもらえてガチャが開放されます。</li>
+        </ul>
+        <div class="tut-note">
+          ※途中で<strong>「中断」</strong>すると召喚キーは付与されません。タブ切替やスリープ後も残り時間は正確に計測されます。
+        </div>
+      `
+    },
+    {
+      title: '「強化」タブ（ステータス育成）',
+      icon: 'sword',
+      iconKind: 'icon',
+      target: '.menu-card',
+      tab: 'status',
+      subFocus: '.tab-btn[data-tab="status"]',
+      tags: ['×1 / ×10 / MAX', '長押し対応', '所持効果'],
+      body: `
+        <ul>
+          <li>ゴールドで攻撃力・最大HP・回復・攻撃速度・クリティカル・連撃の<strong>8項目</strong>を強化できます。</li>
+          <li>右上の<strong>「×1 / ×10 / MAX」</strong>ボタンでまとめ買い回数を切り替え可能です。</li>
+          <li>各金額ボタンは<strong>長押しで連続強化</strong>もできます。</li>
+          <li>上の「所持効果合計」は、装備・スキル・仲間を持っているだけで永続加算されるボーナスです。</li>
+        </ul>
+      `
+    },
+    {
+      title: '「スキル」タブ① アクティブスキル',
+      icon: 'spark',
+      iconKind: 'icon',
+      target: '.menu-card',
+      tab: 'skill',
+      subtab: 'active',
+      subFocus: '.tab-btn[data-tab="skill"]',
+      tags: ['おすすめ編成', '装備 / 外す', 'SP強化'],
+      body: `
+        <ul>
+          <li>最大4枠にセットして自動発動するスキルを管理します。</li>
+          <li><strong>「おすすめ編成」</strong>ボタンで強い順に一括セット、各カードの<strong>「装備／外す」</strong>で個別に入れ替えできます。</li>
+          <li>強化はゴールドではなく<strong>「SP」ボタン</strong>で行います（SPが余るとタブに緑の点が付きます）。</li>
+        </ul>
+        <div class="tut-note">
+          上部のサブタブで<strong>「アクティブスキル」</strong>と<strong>「スキルツリー」</strong>を切り替えます。
+        </div>
+      `
+    },
+    {
+      title: '「スキル」タブ② スキルツリー',
+      icon: 'star',
+      iconKind: 'icon',
+      target: '.menu-card',
+      tab: 'skill',
+      subtab: 'tree',
+      subFocus: '.subtab-btn[data-sub="tree"]',
+      tags: ['隣接解放', '赤/金/青の3枝', '習得 / 強化'],
+      body: `
+        <ul>
+          <li><strong>SP</strong>を消費して、中央の「勇者の覚悟」から隣接するマスを解放していきます。</li>
+          <li><strong>赤＝火力</strong>、<strong>金＝金策・集中バフ</strong>、<strong>青＝防御・仲間・スキル</strong>の3ルートです。</li>
+          <li>マスをクリックして下部に表示された<strong>「習得 / 強化」</strong>ボタンでレベルを上げます。</li>
+        </ul>
+      `
+    },
+    {
+      title: '「装備」タブ',
+      icon: 'ar_iron',
+      iconKind: 'sprite',
+      target: '.menu-card',
+      tab: 'equip',
+      subFocus: '.tab-btn[data-tab="equip"]',
+      tags: ['おすすめ装備', '一括合成', 'ゴールド強化'],
+      body: `
+        <ul>
+          <li><strong>武器・防具・装飾</strong>の3枠を管理します。装備した武器はバトル中の見た目や飛ぶ剣も変化します！</li>
+          <li><strong>「おすすめ装備」</strong>で自動最適装備、<strong>「一括合成」</strong>でガチャで被った欠片をまとめてLvUP。</li>
+          <li>各カードの<strong>金額ボタン</strong>でゴールド強化も可能。所持するだけで永続ボーナスが付きます。</li>
+        </ul>
+      `
+    },
+    {
+      title: '「仲間」タブ',
+      icon: 'cp_slime',
+      iconKind: 'sprite',
+      target: '.menu-card',
+      tab: 'comp',
+      subFocus: '.tab-btn[data-tab="comp"]',
+      tags: ['最大4体同行', 'おすすめ編成', '一括合成'],
+      body: `
+        <ul>
+          <li>最大4体まで編成すると、バトル画面で勇者と一緒に走って攻撃してくれます。</li>
+          <li><strong>「おすすめ編成」</strong>・<strong>「一括合成」</strong>・<strong>「編成／外す」</strong>・ゴールド強化に対応。</li>
+          <li>仲間も<strong>持っているだけでATKアップなどの所持効果</strong>が永続発動します。</li>
+        </ul>
+      `
+    },
+    {
+      title: '「ガチャ」タブ',
+      icon: 'chest_closed',
+      iconKind: 'sprite',
+      target: '.menu-card',
+      tab: 'gacha',
+      subFocus: '.tab-btn[data-tab="gacha"]',
+      tags: ['タイマー完了限定', '1回 / 10連', 'ガチャLv'],
+      body: `
+        <ul>
+          <li><strong>スキル・装備・仲間</strong>の3種類のガチャを引けます。</li>
+          <li>タイマー稼働中や召喚キー0本のときはロックされます（タブに赤い点が表示されます）。</li>
+          <li>完了後に<strong>召喚キー</strong>で<strong>「1回引く」「10連」</strong>が開放！引くほど<strong>ガチャLv</strong>が上がりSSR・UR率が上昇します。</li>
+        </ul>
+      `
+    },
+    {
+      title: '「トロフィー」タブ',
+      icon: 'trophy_gold',
+      iconKind: 'sprite',
+      target: '.menu-card',
+      tab: 'trophy',
+      subFocus: '.tab-btn[data-tab="trophy"]',
+      tags: ['終了して新ダンジョンへ', 'スキルツリー記録'],
+      body: `
+        <ul>
+          <li>現在のダンジョン名・相手の魔王・クリア数・集中時間・進行Waveを確認できます。</li>
+          <li><strong>「終了して新ダンジョンへ」</strong>を押すと今の記録をトロフィーに残し、新しい作業名のダンジョンへ出発できます。</li>
+          <li>下のトロフィーカードをクリックすると、<strong>到達Lvと当時のスキルツリー図</strong>をいつでも見返せます。</li>
+        </ul>
+      `
+    },
+    {
+      title: '準備完了！おすすめの進め方',
+      icon: 'trophy_crown',
+      iconKind: 'sprite',
+      target: null,
+      tags: ['いつでも再確認OK'],
+      body: `
+        <p>基本サイクルはこの4ステップだけです！</p>
+        <div class="tut-flow">
+          <div class="tut-flow-item"><b>① 作業名を決める</b>ダンジョン名に今回の作業や目標を入力して出発。</div>
+          <div class="tut-flow-item"><b>② 集中タイマー開始</b>作業中は放置で自動戦闘＆自動強化が進行。</div>
+          <div class="tut-flow-item"><b>③ ガチャ＆強化</b>終了後にもらった召喚キーとSPでパワーアップ！</div>
+          <div class="tut-flow-item"><b>④ 魔王を討伐</b>クリアで名前＆スキルツリー入りのトロフィー獲得！</div>
+        </div>
+        <div class="tut-note">
+          この説明はヘッダーの<strong>「遊び方」</strong>ボタンからいつでも見返せます。
+        </div>
+      `
+    }
+  ];
+
+  let tutActive = false;
+  let tutIndex = 0;
+  let tutOrigin = 'header'; // 'start' | 'header'
+  let tutPrevTab = 'status';
+  let tutPrevSkillSubTab = 'active';
+  let tutCurrentSubFocus = null;
+
+  function clearTutSubFocus() {
+    if (tutCurrentSubFocus) {
+      tutCurrentSubFocus.classList.remove('tut-sub-focus');
+      tutCurrentSubFocus = null;
+    }
+    document.querySelectorAll('.tut-sub-focus').forEach(el => el.classList.remove('tut-sub-focus'));
+  }
+
+  function startTutorial(origin = 'header') {
+    tutPrevTab = activeTab;
+    tutPrevSkillSubTab = skillSubTab;
+    tutOrigin = origin;
+    tutIndex = 0;
+    tutActive = true;
+    $('startModal').classList.add('hidden');
+    $('settingsModal').classList.add('hidden');
+    $('dungeonModal').classList.add('hidden');
+    $('tutorialOverlay').classList.remove('hidden');
+    renderTutorialStep(true);
+  }
+
+  function closeTutorial(proceedToDungeon = false) {
+    if (!tutActive) return;
+    tutActive = false;
+    clearTutSubFocus();
+    $('tutorialOverlay').classList.add('hidden');
+    $('tutHighlight').classList.add('hidden');
+    // 元のタブ・サブタブを復元
+    activeTab = tutPrevTab;
+    skillSubTab = tutPrevSkillSubTab;
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === activeTab));
+    renderTab();
+
+    if (!G.getState().initialized) {
+      if (proceedToDungeon) {
+        openDungeonModal('init');
+      } else {
+        openStartModal();
+      }
+    }
+  }
+
+  function renderTutorialStep(shouldScroll = true) {
+    const step = TUTORIAL_STEPS[tutIndex];
+    if (!step) return;
+    clearTutSubFocus();
+
+    if (step.tab) {
+      activeTab = step.tab;
+      if (step.subtab) skillSubTab = step.subtab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === activeTab));
+      renderTab();
+    }
+
+    const total = TUTORIAL_STEPS.length;
+    $('tutStepBadge').textContent = `STEP ${tutIndex + 1} / ${total}`;
+    $('tutProgressFill').style.width = `${((tutIndex + 1) / total) * 100}%`;
+    $('tutIcon').src = step.iconKind === 'icon' ? S.iconURL(step.icon, 3) : S.getDataURL(step.icon, 3);
+    $('tutTitle').textContent = step.title;
+    $('tutTags').innerHTML = (step.tags || []).map(t => `<span class="tut-tag">${escapeHtml(t)}</span>`).join('');
+    $('tutBody').innerHTML = step.body;
+
+    $('btnTutPrev').disabled = tutIndex === 0;
+    const isLast = tutIndex === total - 1;
+    const uninit = !G.getState().initialized;
+    $('btnTutNext').textContent = isLast ? (uninit ? 'ダンジョン名入力へ' : '完了') : '次へ';
+    $('btnTutSkip').textContent = uninit ? 'スキップして開始' : '終了';
+
+    if (step.target && shouldScroll) {
+      const targetEl = document.querySelector(step.target);
+      if (targetEl) {
+        const rect = targetEl.getBoundingClientRect();
+        const vh = window.innerHeight || document.documentElement.clientHeight;
+        if (rect.top < 10 || rect.bottom > vh - 10) {
+          targetEl.scrollIntoView({ behavior: 'auto', block: rect.height > vh * 0.7 ? 'start' : 'center' });
+        }
+      }
+    }
+
+    requestAnimationFrame(() => positionTutorial());
+  }
+
+  function positionTutorial() {
+    if (!tutActive) return;
+    const step = TUTORIAL_STEPS[tutIndex];
+    const dim = $('tutDim');
+    const hl = $('tutHighlight');
+    const pop = $('tutPopover');
+
+    clearTutSubFocus();
+
+    if (!step || !step.target) {
+      hl.classList.add('hidden');
+      dim.style.display = 'block';
+      pop.classList.add('centered');
+      pop.style.top = '';
+      pop.style.left = '';
+      return;
+    }
+
+    const targetEl = document.querySelector(step.target);
+    if (!targetEl) {
+      hl.classList.add('hidden');
+      dim.style.display = 'block';
+      pop.classList.add('centered');
+      pop.style.top = '';
+      pop.style.left = '';
+      return;
+    }
+
+    if (step.subFocus) {
+      const sf = document.querySelector(step.subFocus);
+      if (sf) {
+        sf.classList.add('tut-sub-focus');
+        tutCurrentSubFocus = sf;
+      }
+    }
+
+    const rect = targetEl.getBoundingClientRect();
+    const pad = 4;
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+
+    const hlTop = Math.max(2, rect.top - pad);
+    const hlLeft = Math.max(2, rect.left - pad);
+    const hlRight = Math.min(vw - 2, rect.right + pad);
+    const hlBottom = Math.min(vh - 2, rect.bottom + pad);
+    dim.style.display = 'none';
+    hl.classList.remove('hidden');
+    hl.style.top = `${hlTop}px`;
+    hl.style.left = `${hlLeft}px`;
+    hl.style.width = `${Math.max(24, hlRight - hlLeft)}px`;
+    hl.style.height = `${Math.max(24, hlBottom - hlTop)}px`;
+
+    pop.classList.remove('centered');
+    const popRect = pop.getBoundingClientRect();
+    const popW = popRect.width || Math.min(410, vw - 24);
+    const popH = popRect.height || 240;
+    const gap = 14;
+    const margin = 12;
+
+    const spaceAbove = rect.top - margin;
+    const spaceBelow = vh - rect.bottom - margin;
+    const spaceRight = vw - rect.right - margin;
+    const spaceLeft = rect.left - margin;
+
+    let top = margin;
+    let left = margin;
+
+    // PC幅で右カラムのタブパネルなど背の高い要素は、横（左または右）に配置して全体を見やすくする
+    if (vw >= 820 && rect.height > vh * 0.45 && spaceLeft >= popW + gap) {
+      left = rect.left - popW - gap;
+      top = Math.max(margin, Math.min(vh - popH - margin, rect.top + 16));
+    } else if (vw >= 820 && rect.height > vh * 0.45 && spaceRight >= popW + gap) {
+      left = rect.right + gap;
+      top = Math.max(margin, Math.min(vh - popH - margin, rect.top + 16));
+    } else if (spaceBelow >= popH + gap) {
+      top = rect.bottom + gap;
+      left = rect.left + (rect.width - popW) / 2;
+    } else if (spaceAbove >= popH + gap) {
+      top = rect.top - popH - gap;
+      left = rect.left + (rect.width - popW) / 2;
+    } else if (spaceLeft >= popW + gap) {
+      left = rect.left - popW - gap;
+      top = Math.max(margin, Math.min(vh - popH - margin, rect.top));
+    } else if (spaceRight >= popW + gap) {
+      left = rect.right + gap;
+      top = Math.max(margin, Math.min(vh - popH - margin, rect.top));
+    } else {
+      top = vh - popH - margin;
+      left = (vw - popW) / 2;
+    }
+
+    left = Math.max(margin, Math.min(vw - popW - margin, left));
+    top = Math.max(margin, Math.min(vh - popH - margin, top));
+
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
   }
 
   // ===== 設定モーダル =====
@@ -987,7 +1424,13 @@
     renderTimerPresets();
     G.attachCanvas($('battleCanvas'));
 
-    window.addEventListener('resize', () => G.resizeCanvas());
+    window.addEventListener('resize', () => {
+      G.resizeCanvas();
+      if (tutActive) positionTutorial();
+    });
+    window.addEventListener('scroll', () => {
+      if (tutActive) positionTutorial();
+    }, { passive: true });
 
     const offline = G.init({
       onEvent(ev, payload) {
@@ -1022,9 +1465,9 @@
       }
     });
 
-    // 初回ユーザーはダンジョン名モーダルを開く
+    // 初回ユーザーはスタート画面（チュートリアル開始＆セーブデータ入力）を開く
     if (!G.getState().initialized) {
-      openDungeonModal('init');
+      openStartModal();
     } else if (offline) {
       showToast(`放置報酬：+${D.formatNum(offline.goldEarn)}G / EXP+${D.formatNum(offline.expEarn)}`, 'ok');
     }
@@ -1057,12 +1500,104 @@
       G.save();
       updateHUD();
     });
+    $('btnTutorial').addEventListener('click', () => {
+      FX.unlock();
+      FX.click();
+      startTutorial('header');
+    });
     $('btnSettings').addEventListener('click', () => {
       FX.click();
       syncSettingsUI();
       $('settingsModal').classList.remove('hidden');
     });
     $('btnSettingsClose').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
+
+    // 初回スタート画面（チュートリアル開始＆セーブデータ入力）
+    $('btnStartTutorial').addEventListener('click', () => {
+      FX.unlock();
+      FX.click();
+      startTutorial('start');
+    });
+    $('btnStartNew').addEventListener('click', () => {
+      FX.unlock();
+      FX.click();
+      closeStartModal();
+      openDungeonModal('init');
+    });
+    $('startSaveFile').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        $('startSaveJsonBox').value = String(reader.result || '');
+        showToast('ファイルを読み込みました。「セーブデータを読み込む」を押してください', 'ok');
+      };
+      reader.onerror = () => {
+        showToast('ファイルの読み込みに失敗しました', 'err');
+      };
+      reader.readAsText(file, 'utf-8');
+      e.target.value = '';
+    });
+    $('btnStartImportSave').addEventListener('click', () => {
+      FX.unlock();
+      const txt = $('startSaveJsonBox').value.trim();
+      if (!txt) return showToast('セーブデータのJSONを貼り付けてください', 'err');
+      if (G.importSaveJSON(txt)) {
+        $('startSaveJsonBox').value = '';
+        closeStartModal();
+        syncSettingsUI();
+        updateHUD();
+        renderTab();
+        if (!G.getState().initialized) {
+          openDungeonModal('init');
+          showToast('セーブデータを読み込みました。ダンジョン名を入力してください', 'ok');
+        } else {
+          showToast('セーブデータを読み込みました！続きから再開します', 'ok');
+        }
+      } else {
+        showToast('セーブデータの形式が正しくありません', 'err');
+      }
+    });
+
+    // チュートリアル操作
+    $('btnTutClose').addEventListener('click', () => {
+      FX.click();
+      closeTutorial(false);
+    });
+    $('btnTutSkip').addEventListener('click', () => {
+      FX.click();
+      closeTutorial(!G.getState().initialized);
+    });
+    $('btnTutPrev').addEventListener('click', () => {
+      if (tutIndex > 0) {
+        FX.click();
+        tutIndex--;
+        renderTutorialStep(true);
+      }
+    });
+    $('btnTutNext').addEventListener('click', () => {
+      FX.unlock();
+      FX.click();
+      if (tutIndex < TUTORIAL_STEPS.length - 1) {
+        tutIndex++;
+        renderTutorialStep(true);
+      } else {
+        closeTutorial(!G.getState().initialized);
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (!tutActive) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeTutorial(false);
+      } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+        e.preventDefault();
+        $('btnTutNext').click();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (tutIndex > 0) $('btnTutPrev').click();
+      }
+    });
 
     // 再挑戦ボタン
     $('btnRetryBoss').addEventListener('click', () => {
@@ -1110,7 +1645,12 @@
     $('dungeonNameInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') $('btnDungeonSubmit').click();
     });
-    $('btnDungeonCancel').addEventListener('click', () => $('dungeonModal').classList.add('hidden'));
+    $('btnDungeonCancel').addEventListener('click', () => {
+      $('dungeonModal').classList.add('hidden');
+      if (dungeonModalMode === 'init' && !G.getState().initialized) {
+        openStartModal();
+      }
+    });
 
     // ガチャ結果・トロフィー詳細モーダル
     $('btnGachaClose').addEventListener('click', () => $('gachaModal').classList.add('hidden'));
@@ -1175,8 +1715,10 @@
       if (G.importSaveJSON(txt)) {
         showToast('セーブデータを復元しました！', 'ok');
         $('settingsModal').classList.add('hidden');
+        syncSettingsUI();
         updateHUD();
         renderTab();
+        if (!G.getState().initialized) openStartModal();
       } else {
         showToast('セーブデータの形式が正しくありません', 'err');
       }
@@ -1185,7 +1727,7 @@
       if (confirm('すべてのセーブデータとトロフィーを初期化します。よろしいですか？')) {
         G.resetSave();
         $('settingsModal').classList.add('hidden');
-        openDungeonModal('init');
+        openStartModal();
         updateHUD();
         renderTab();
       }

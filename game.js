@@ -1704,13 +1704,22 @@ window.Game = (() => {
 
   function importSaveJSON(jsonStr) {
     try {
-      const parsed = JSON.parse(jsonStr);
+      const cleaned = String(jsonStr || '').replace(/^\uFEFF/, '').trim();
+      const parsed = JSON.parse(cleaned);
       if (!parsed || typeof parsed !== 'object' || !parsed.dungeon) {
         return false;
       }
       localStorage.setItem(SAVE_KEY, JSON.stringify(parsed));
       load();
+      battle.projectiles = [];
+      battle.coins = [];
+      battle.texts = [];
+      battle.particles = [];
+      battle.vfx = [];
+      battle.currentBoss = null;
+      battle.isBossWave = false;
       const s = calculateStats();
+      battle.heroMaxHp = s.maxHp;
       battle.heroHp = s.maxHp;
       battle.enemies = [];
       battle.waveSpawnDelay = 0.4;
@@ -1854,6 +1863,10 @@ window.Game = (() => {
       } else {
         autoUpgradeTimer = 0;
       }
+    } else {
+      battle.heroWalking = true;
+      battle.scrollX += (state.settings.calmMode ? 12 : 24) * dt;
+      battle.runCycle += dt * 4.2;
     }
     render();
 
